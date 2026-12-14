@@ -293,3 +293,23 @@ def test_only_the_offered_colours_are_accepted_and_a_name_is_needed_first(table)
     assert call("PUT", "/me/color", {"color": "#6aa9ff"})[0] == 401
     table.delete_item(Key={"PK": f"H#{me['householdId']}", "SK": f"DEVICE#{me['deviceId']}"})
     assert call("PUT", "/me/color", {"color": "#6aa9ff"}, me["token"])[0] == 401
+
+
+def test_an_unexpected_error_is_logged_and_answers_a_json_500(table, monkeypatch, caplog):
+    me = create()
+
+    def boom(*_args):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("api.handler.lists.sync", boom)
+    status, body = call("GET", "/sync", token=me["token"])
+    assert (status, body) == (500, {"error": "something went wrong, try again"})
+    assert any(r.levelname == "ERROR" and "GET /sync" in r.getMessage() and r.exc_info for r in caplog.records)
+
+
+def test_a_failure_before_routing_is_also_a_json_500(table, monkeypatch):
+    def boom():
+        raise RuntimeError("no table")
+
+    monkeypatch.setattr("api.handler.get_table", boom)
+    assert call("GET", "/me") == (500, {"error": "something went wrong, try again"})
