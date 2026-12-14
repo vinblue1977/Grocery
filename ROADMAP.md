@@ -38,7 +38,7 @@ Ideas for the Grocery app, roughly in the order to do them. Everything stays on 
 ## Soon
 
 - **Offline edge cases.** A replayed edit that arrives after its item was deleted re-creates the item (needs short-lived tombstones); the "could not be saved" message under-counts if more edits are dropped while it shows (and should have `role="alert"`); a suggestion you removed can't be restored.
-- **Faster sync with conditional ETags / 304.** The client sends `If-None-Match` or household version; Lambda checks only the single household metadata row (`META#HOUSEHOLD`) to return `304 Not Modified`, saving ~70–80% of DynamoDB RCUs and bandwidth during active polling.
+- **Faster sync with conditional ETags / 304 (not worth it at this scale).** Built and shelved in December 2026: DynamoDB is provisioned (a flat rate inside the free tier), so fewer reads save no money, and the version counter adds a transaction to every write path (about twice the write capacity) plus a few non-atomic gaps. Revisit only if the table ever nears its 25 RCU cap.
 - **Scan polish.** Move the paper-list scan to Haiku 5.5 with one setting (`-c bedrockModel=...`) once it is confirmed available; let her take several photos in a row for long lists; show scan count and month-to-date cost in Settings (`Scans this month: N (~$0.0X)`).
 
 ## Later
@@ -56,7 +56,7 @@ Ideas for the Grocery app, roughly in the order to do them. Everything stays on 
 - **Dependabot majors.** The pip, Actions and root npm groups still auto-merge major bumps (frontend majors are held back); add a guard if one ever bites.
 - **Shared header component** for the Lists and Settings headers; one error boundary around the app.
 - **minimatch alert (dev-only).** No patched release exists; dismiss it or wait for ESLint to move.
-- **Remove the unneeded extra read** when adding an item (the device name lookup) by carrying the name in the session.
+- **Extra read when adding an item (the device name lookup).** Saves nothing at provisioned capacity; skipped with the ETag work above.
 - **Retire a stale token** automatically for devices unused for months.
 - **Shared OIDC provider.** The deploy role trusts the AWS account's single GitHub OIDC provider, shared with the other projects. Deleting the stack that owns it breaks every deploy until it is recreated (this happened once); keep that in mind before deleting a stack.
 - **Closed PRs still show the old name and email.** GitHub keeps the pre-cleanup commits behind each closed PR in hidden refs that git can't delete. Left on purpose; GitHub Support can purge them, or recreate the repo, if it ever matters.
