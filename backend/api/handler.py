@@ -1,6 +1,7 @@
 """Lambda entry point behind the function URL (payload format 2.0)."""
 
 import json
+import logging
 import os
 from functools import cache
 from typing import Any
@@ -9,6 +10,8 @@ import boto3
 
 from api import households, lists, scan
 from api.households import Session
+
+logger = logging.getLogger(__name__)
 
 
 @cache
@@ -44,12 +47,15 @@ def _authed(table: Any, method: str, path: str, body: dict[str, Any], session: S
     except lists.NotFound:
         return _response(404, {"error": "not found"})
     except lists.Busy:
+        logger.warning("busy: %s %s", method, path)
         return _response(503, {"error": "busy, try again"})
     except (lists.Invalid, scan.BadImage) as err:
         return _response(400, {"error": str(err)})
     except scan.TooManyScans:
+        logger.warning("scan limit reached")
         return _response(429, {"error": f"You have used today's {scan.MAX_SCANS_PER_DAY} list scans. Try again tomorrow."})
-    except scan.ScanFailed:
+    except scan.ScanFailed as err:
+        logger.warning("scan failed: %s", err)  # the reason is a class name or fixed phrase, never the photo or reply
         return _response(502, {"error": "Could not read that photo. Try again, or add the items by hand."})
 
 
@@ -144,6 +150,16 @@ def _route(
 
 
 def handler(event: dict[str, Any], _context: object) -> dict[str, Any]:
+    """Logs any unexpected error with its traceback and answers with a JSON 500 instead of Lambda's bare one."""
+    try:
+        return _handle(event)
+    except Exception:
+        http = event.get("requestContext", {}).get("http", {})
+        logger.exception("unhandled error: %s %s", http.get("method", ""), event.get("rawPath", ""))
+        return _response(500, {"error": "something went wrong, try again"})
+
+
+def _handle(event: dict[str, Any]) -> dict[str, Any]:
     http = event.get("requestContext", {}).get("http", {})
     method, path = http.get("method", ""), event.get("rawPath", "")
     if (method, path) == ("GET", "/health"):

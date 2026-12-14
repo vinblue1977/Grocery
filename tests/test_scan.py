@@ -71,11 +71,13 @@ def test_bad_images_are_rejected_before_any_model_call(me, monkeypatch, image):
 
 
 @pytest.mark.parametrize("reply", ["no json here", '{"items": "nope"}', '{"other": 1}', "{broken"])
-def test_unusable_model_answers_are_a_502(me, monkeypatch, reply):
+def test_unusable_model_answers_are_a_502(me, monkeypatch, reply, caplog):
     fake_reply(monkeypatch, reply)
     status, body = call("POST", "/scan", {"image": b64(JPEG)}, me["token"])
     assert status == 502
     assert "Could not read" in body["error"]
+    assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"] == ["scan failed: unreadable answer"]
+    assert reply not in caplog.text  # the model's text is never logged
 
 
 def test_bedrock_errors_are_a_502(me, monkeypatch):
