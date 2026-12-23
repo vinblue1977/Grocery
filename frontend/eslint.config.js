@@ -9,7 +9,7 @@ const htmlSinks = ['innerHTML', 'outerHTML', 'insertAdjacentHTML'].map((property
 }));
 
 export default tseslint.config(
-  { ignores: ['dist'] },
+  { ignores: ['dist', 'dist-smoke', 'test-results'] },
   js.configs.recommended,
   ...tseslint.configs.strict,
   {
