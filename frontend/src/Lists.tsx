@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { Api, Item } from './api';
+import type { Api, Item, ItemUpdate } from './api';
 import { Celebration } from './Celebration';
 import { EditSheet, type ItemChanges } from './EditSheet';
 import { emojiFor } from './emoji';
 import { newId } from './ids';
 import { arrivalFromOthers } from './news';
 import { avatarColor, firstWord, greeting, initial } from './people';
-import { DAY_MS, forStore, isLastToBuy, isResting, withItemUpdate, nextStore, pickStore, suggestionsFor, withChecked, withNewItem, withNewStore, withoutChecked, withEditedItem, withoutFrequent, withoutItem, withPinned } from './listState';
+import { DAY_MS, forStore, isLastToBuy, isResting, withItemUpdate, nextStore, pickStore, suggestionsFor, withChecked, withNewItem, withNewStore, withoutChecked, withEditedItem, withoutFrequent, withoutItem, withPinned, findExisting, splitNames, splitParts, pasteNames, MAX_NAME, MAX_ADD_TEXT, type Match } from './listState';
 import type { Session } from './session';
 import { ScanSheet } from './ScanSheet';
 import { SwipeRow } from './SwipeRow';
@@ -70,6 +70,11 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
   const storeInput = useRef<HTMLInputElement>(null);
   const { data, serverSnapshot, error, mutate, pending, sending, offline, problem, dismissProblem } = lists;
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [asked, setAsked] = useState<{ storeId: string; name: string } | null>(null); // a name that was added but is already there
+  const [glow, setGlow] = useState<string[]>([]); // rows just added or brought back here, highlighted without the "New" tag
+  const [addedBar, setAddedBar] = useState<{ text: string; run?: () => void } | null>(null);
+  const glowTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const addedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   dataRef.current = data;
 
   // A store chosen when it was added but never created (the add was refused) must not linger as the remembered selection.
@@ -145,7 +150,7 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
   useEffect(() => {
     const pops = popTimers.current;
     return () => {
-      for (const t of [toastTimer, freshTimer, clearedTimer, noticeTimer, trashTimer]) clearTimeout(t.current);
+      for (const t of [toastTimer, freshTimer, clearedTimer, noticeTimer, trashTimer, glowTimer, addedTimer]) clearTimeout(t.current);
       for (const t of pops.values()) clearTimeout(t);
     };
   }, []);
@@ -238,6 +243,7 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
 
   const choose = (id: string) => {
     setWanted(id);
+    setAsked(null);
     setCelebrating(null);
     try {
       localStorage.setItem(LAST_STORE, id);
@@ -246,18 +252,112 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
     }
   };
 
-  const add = (name: string) => {
-    const clean = name.trim();
-    if (!clean || !storeId) return;
-    setText('');
+  const addNew = (name: string, store: string) => {
+    // A delete of this name still waiting for Undo is sent first, or Undo would bring back a second row.
+    if (findExisting(data.items.filter((i) => gone.has(i.id) && !shown.some((s) => s.id === i.id)), store, name)) commitTrash();
     const id = newId();
+    void mutate(
+      (d) => withNewItem(d, id, store, name, session.person),
+      { kind: 'addItem', id, storeId: store, name, addedBy: session.person },
+    );
+    return id;
+  };
+  const update = (id: string, changes: ItemUpdate) =>
+    void mutate((d) => withItemUpdate(d, id, changes, Date.now()), { kind: 'updateItem', id, changes });
+
+  const highlight = (ids: string[]) => {
+    setGlow(ids);
+    clearTimeout(glowTimer.current);
+    glowTimer.current = setTimeout(() => setGlow([]), FRESH_MS);
+  };
+
+  // Puts a cart or coming-back item on the list again. Returns how to reverse that, if it can be: resting an item again would
+  // start a whole new interval from today (the server can't restore the earlier return day), so that is not offered.
+  const bringBack = ({ item, where }: Match) => {
+    // A "Done shopping" still waiting for Undo has not rested this item yet: send it first, or it would rest it afterwards.
+    if (gone.has(item.id)) commitTrash();
+    setAsked(null); // it is back on the list now, which is not a reason to ask about adding it again
+    update(item.id, where === 'cart' ? { checked: false } : { resting: false });
+    return where === 'cart' ? () => update(item.id, { checked: true }) : null;
+  };
+
+  const starting = () => {
+    setText('');
+    setAsked(null);
     setCelebrating(null);
     setCleared(null);
     clearTimeout(clearedTimer.current);
-    void mutate(
-      (d) => withNewItem(d, id, storeId, clean, session.person),
-      { kind: 'addItem', id, storeId, name: clean, addedBy: session.person },
-    );
+  };
+
+  // One name: if it is already in this store, ask instead of adding it twice.
+  const add = (name: string) => {
+    const clean = name.trim();
+    if (!clean || !storeId) return;
+    if (findExisting(shown, storeId, clean)) {
+      setAsked({ storeId, name: clean });
+      return;
+    }
+    starting();
+    addNew(clean, storeId);
+  };
+
+  // Several names at once: ones already to buy are skipped, ones in the cart or coming back are brought back.
+  const addSeveral = (names: string[]) => {
+    if (!storeId) return;
+    const found = names.map((name) => ({ name, match: findExisting(shown, storeId, name) }));
+    const skipped = found.flatMap((f) => (f.match?.where === 'list' ? [f.match.item.name] : []));
+    starting();
+    const reverse: (() => void)[] = [];
+    const ids: string[] = [];
+    const kept: string[] = []; // came back from resting: Undo leaves these on the list
+    for (const { name, match } of found) {
+      if (!match) {
+        const id = addNew(name, storeId);
+        ids.push(id);
+        reverse.push(() => void mutate((d) => withoutItem(d, id), { kind: 'deleteItem', id }));
+      } else if (match.where !== 'list') {
+        ids.push(match.item.id);
+        const undo = bringBack(match);
+        if (undo) reverse.push(undo);
+        else kept.push(match.item.name);
+      }
+    }
+    if (ids.length === 0) {
+      say('Those are all on the list already');
+      return;
+    }
+    highlight(ids);
+    const there = skipped.length === 0 ? '' : skipped.length === 1 ? ` · ${skipped[0]} was already there` : ` · ${skipped.length} were already there`;
+    clearTimeout(addedTimer.current);
+    addedTimer.current = setTimeout(() => setAddedBar(null), UNDO_MS);
+    const keeps = !kept.length || !reverse.length ? '' : ` · Undo keeps ${kept.length === 1 ? kept[0] : `${kept.length} that were coming back`}`;
+    const added = skipped.length ? `Added ${ids.length}${there}` : `Added ${ids.length} item${ids.length === 1 ? '' : 's'}`;
+    setAddedBar({
+      text: added + keeps,
+      ...(reverse.length > 0 && {
+        run: () => {
+          clearTimeout(addedTimer.current);
+          setAddedBar(null);
+          for (const undo of reverse) undo();
+        },
+      }),
+    });
+  };
+
+  const names = splitNames(text);
+  const submit = () => {
+    if (splitParts(text).some((part) => part.length > MAX_NAME)) say(`Long names were cut to ${MAX_NAME} characters`);
+    if (names.length > 1) addSeveral(names);
+    else if (names[0]) add(names[0]);
+    else itemInput.current?.focus(); // nothing typed: bring up the keyboard instead of doing nothing
+  };
+  // Worked out on every render, so the question goes away by itself if the other phone changes the answer.
+  const match = asked && asked.storeId === storeId ? findExisting(shown, storeId, asked.name) : null;
+  // Once the item it asked about is gone, the question is over: it must not come back by itself if the item does.
+  if (asked && asked.storeId === storeId && !match) setAsked(null);
+  const dropQuestion = () => {
+    setAsked(null);
+    setText('');
   };
 
   // Done shopping for one store (its tab) or for all of them (the All tab).
@@ -315,7 +415,7 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
 
   const toBuyRow = (item: Item) => (
     <SwipeRow key={item.id} onDelete={() => deleteItem(item)}>
-      <div class={fresh.includes(item.id) ? 'it fresh' : 'it'}>
+      <div class={fresh.includes(item.id) || glow.includes(item.id) || match?.item.id === item.id ? 'it fresh' : 'it'}>
         <button
           type="button"
           class="ck"
@@ -401,7 +501,7 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
         type="button"
         class="again"
         aria-label={`Add ${item.name} now`}
-        onClick={() => void mutate((d) => withItemUpdate(d, item.id, { resting: false }, Date.now()), { kind: 'updateItem', id: item.id, changes: { resting: false } })}
+        onClick={() => void bringBack({ item, where: 'resting' })}
       >
         Add now
       </button>
@@ -517,17 +617,34 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
             class="add"
             onSubmit={(e) => {
               e.preventDefault();
-              if (text.trim()) add(text);
-              else itemInput.current?.focus(); // nothing typed: bring up the keyboard instead of doing nothing
+              submit();
             }}
           >
             <input
               ref={itemInput}
               value={text}
-              maxLength={80}
+              maxLength={MAX_ADD_TEXT}
               enterkeyhint="done"
               placeholder={`Add item to ${data.stores.find((s) => s.id === storeId)?.name ?? ''}…`}
-              onInput={(e) => setText(e.currentTarget.value)}
+              onInput={(e) => {
+                setAsked(null);
+                setText(e.currentTarget.value);
+              }}
+              onPaste={(e) => {
+                const pasted = e.clipboardData?.getData('text') ?? '';
+                const box = e.currentTarget;
+                const from = box.selectionStart ?? box.value.length;
+                const to = box.selectionEnd ?? from;
+                // A one-line box would glue a pasted list together and silently cut a long one, so both are handled here.
+                if (!/[\r\n]/.test(pasted) && box.value.length - (to - from) + pasted.length <= MAX_ADD_TEXT) return;
+                e.preventDefault();
+                const next = pasteNames(box.value, from, to, pasted);
+                setAsked(null);
+                box.value = next.text; // set here as well, so the cursor can go after what was pasted rather than to the end
+                box.setSelectionRange(next.caret, next.caret);
+                setText(next.text);
+                if (next.cut) say('Too long to paste in one go: the last names were left out');
+              }}
             />
             <button type="button" class="camera" aria-label="Add from a photo of a paper list" disabled={offline || pending > 0} onClick={() => picker.current?.click()}>
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -539,6 +656,54 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
               ＋
             </button>
           </form>
+
+          {names.length > 1 && (
+            <div class="prev">
+              {(() => {
+                const found = names.map((name) => ({ name, where: findExisting(shown, storeId, name)?.where }));
+                const adding = found.filter((f) => f.where !== 'list').length;
+                return (
+                  <>
+                    <span>{adding ? `Adds ${adding} item${adding === 1 ? '' : 's'}` : 'All on the list already'}</span>
+                    {found.map((f) => (
+                      <i key={f.name} class={f.where === 'list' ? 'skip' : ''}>
+                        {f.where === 'list' ? `${f.name} · on list` : `${emojiFor(f.name)} ${f.name}${f.where === 'cart' ? ' · in cart' : f.where === 'resting' ? ' · coming back' : ''}`}
+                      </i>
+                    ))}
+                  </>
+                );
+              })()}
+            </div>
+          )}
+
+          {match && (
+            <div class="nudge" role="alert">
+              <span>
+                <b>{match.item.name}</b>{' '}
+                {match.where === 'list' ? `is already on ${storeLabel}` : match.where === 'cart' ? 'is already in the cart' : `is coming back ${dayLabel(match.item.returnsAt ?? 0)}`}
+              </span>
+              <div>
+                <button
+                  type="button"
+                  class="pri"
+                  onClick={() => {
+                    const name = asked?.name ?? match.item.name;
+                    starting();
+                    if (match.where === 'list') highlight([addNew(name, storeId)]);
+                    else {
+                      bringBack(match);
+                      highlight([match.item.id]);
+                    }
+                  }}
+                >
+                  {match.where === 'list' ? 'Add anyway' : match.where === 'cart' ? 'Put back on list' : 'Add now'}
+                </button>
+                <button type="button" onClick={dropQuestion}>
+                  {match.where === 'list' ? 'OK' : 'Cancel'}
+                </button>
+              </div>
+            </div>
+          )}
 
           {(offline || pending > 0) && <small class="muted">{offline ? 'Photo scan needs a connection.' : 'Photo scan waits until your changes are sent.'}</small>}
 
@@ -702,6 +867,16 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
             <button type="button" onClick={undoBar.run}>
               Undo
             </button>
+          </div>
+        )}
+        {addedBar && (
+          <div class="toast">
+            <span>{addedBar.text}</span>
+            {addedBar.run && (
+              <button type="button" onClick={addedBar.run}>
+                Undo
+              </button>
+            )}
           </div>
         )}
         {toast && (

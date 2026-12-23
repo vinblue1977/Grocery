@@ -148,3 +148,78 @@ export function applyOp(data: Snapshot, op: Op): Snapshot {
 }
 
 export const applyOps = (data: Snapshot, ops: Op[]): Snapshot => ops.reduce(applyOp, data);
+
+const sameName = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+
+export const MAX_NAME = 80;
+export const MAX_ADD_TEXT = 500;
+
+// "1,000" is one number, not two names: only a comma followed by exactly three digits is protected ("V8,7up" still splits).
+// The stand-in is one character, so positions in the text do not move.
+const protect = (text: string) => text.replace(/(\d),(?=\d{3}(?!\d))/g, '$1\u0000');
+
+/** The names in a line as typed, before they are capped or de-duplicated. "and" never splits. */
+export const splitParts = (text: string): string[] =>
+  protect(text)
+    .split(/[,;\n]/)
+    .map((part) => part.replaceAll('\u0000', ',').trim())
+    .filter(Boolean);
+
+/** "milk, eggs; bread" as separate names, each once and at most MAX_NAME long. */
+export function splitNames(text: string): string[] {
+  const seen = new Set<string>();
+  return splitParts(text)
+    .map((part) => part.slice(0, MAX_NAME).replace(/[\uD800-\uDBFF]$/, '').trim()) // never half of an emoji
+    .filter((name) => {
+      const key = sameName(name);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+// "- ", "* ", "1. ", "2) ", "[ ] " or a bullet at the start of a copied line. Numbers and dashes need a space after them, so
+// "7up", "2% milk" and "1.5 l juice" are left alone.
+const unmark = (line: string) => line.replace(/^\s*(?:(?:(?:[-*]|\d{1,3}[.)])(?=\s|$)|\[[ xX]?\]|[\u2022\u2023\u25E6\u25AA\u2610\u2611\u2713\u2714])\s*)+/, '');
+
+/**
+ * The add box after pasting `pasted` over `value[from:to]`. A one-line paste goes in as usual. A list on several lines, or
+ * anything too long for the box, is kept apart from the typed text with commas; if it is still too long, whole names are
+ * dropped from the end of the paste (never typed text, never half a name) and `cut` says so. `caret` is the end of what
+ * went in.
+ */
+export function pasteNames(value: string, from: number, to: number, pasted: string): { text: string; cut: boolean; caret: number } {
+  const isList = /[\r\n]/.test(pasted.trim());
+  const line = pasted.replace(/^[\r\n]+|[\r\n]+$/g, '');
+  const insert = line === pasted ? line : unmark(line); // a copied whole line may carry its list marker
+  const plain = value.slice(0, from) + insert + value.slice(to);
+  if (!isList && plain.length <= MAX_ADD_TEXT) return { text: plain, cut: false, caret: from + insert.length };
+  const bare = (part: string) => part.replace(/^[\s,;]+|[\s,;]+$/g, '');
+  const before = bare(value.slice(0, from));
+  const after = bare(value.slice(to));
+  let middle = pasted.split(/[\r\n]+/).map((l) => bare(unmark(l))).filter(Boolean).join(', ');
+  const room = MAX_ADD_TEXT - [before, after].reduce((used, part) => used + (part ? part.length + 2 : 0), 0);
+  const cut = middle.length > room;
+  if (cut) {
+    const head = protect(middle).slice(0, Math.max(room + 1, 0));
+    middle = middle.slice(0, Math.max(head.lastIndexOf(','), head.lastIndexOf(';'), 0)).trimEnd();
+    if (!middle) return { text: value, cut, caret: from };
+  }
+  return { text: [before, middle, after].filter(Boolean).join(', '), cut, caret: [before, middle].filter(Boolean).join(', ').length };
+}
+
+export interface Match {
+  item: Item;
+  where: 'list' | 'cart' | 'resting';
+}
+
+/** The item of this name already in this store: the to-buy one first, then one in the cart, then one coming back. */
+export function findExisting(items: Item[], storeId: string, name: string): Match | null {
+  const key = sameName(name);
+  const { toBuy, inCart, resting } = forStore(items, storeId);
+  for (const [where, list] of [['list', toBuy], ['cart', inCart], ['resting', resting]] as const) {
+    const item = list.find((i) => sameName(i.name) === key);
+    if (item) return { item, where };
+  }
+  return null;
+}
