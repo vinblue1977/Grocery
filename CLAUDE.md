@@ -40,9 +40,10 @@
 
 ## Commands
 
-- `make install`: Python 3.14 venv (uv if installed, else pip) plus `npm ci` for the CDK CLI and the frontend.
-- `make check`: everything CI runs: `privacy`, `lint`, `test`, `frontend`, `audit`, then `synth`.
+- `make install`: Python 3.14 venv (uv if installed, else pip) plus `npm ci` for the CDK CLI and the frontend, and Playwright's WebKit.
+- `make check`: everything CI runs: `privacy`, `lint`, `test`, `frontend`, `smoke`, `audit`, then `synth`.
 - `make lint` (ruff, ruff format, pyright), `make test` (pytest), `make frontend` (ESLint, tsc, Vitest, Vite build, size limit), `make synth` (CDK synth with cdk-nag), `make privacy` (no emails, account IDs or denylisted names in tracked files).
+- `make smoke`: builds the PWA against a fake API and drives it in WebKit at an iPhone size (`frontend/e2e/`, invented data, no AWS).
 - One Python test: `.venv/bin/python -m pytest tests/test_lists.py -k name --no-cov`.
 - One frontend test: `cd frontend && npx vitest run src/Lists.test.tsx`.
 - Frontend dev server: `cd frontend && npm run dev`.
