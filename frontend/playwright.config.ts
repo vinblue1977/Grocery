@@ -20,5 +20,5 @@ export default defineConfig({
     timezoneId: 'UTC',
     serviceWorkers: 'block', // requests must reach the test's fake API
   },
-  webServer: { command: `npm run -s preview -- --host 127.0.0.1 --port ${PORT} --strictPort`, url: baseURL, reuseExistingServer: false },
+  webServer: { command: `npm run -s preview -- --outDir dist-smoke --host 127.0.0.1 --port ${PORT} --strictPort`, url: baseURL, reuseExistingServer: false },
 });

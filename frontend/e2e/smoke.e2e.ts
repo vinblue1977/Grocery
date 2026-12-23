@@ -1,10 +1,11 @@
 // Browser smoke test: the built app in WebKit at an iPhone size, on invented data (see fixtures.ts).
 import { expect, type Page, test as base } from '@playwright/test';
 
+import type { Snapshot } from '../src/api';
 import { serve, SESSION } from './fixtures';
 
 /** Every test fails on a console error, an uncaught exception or a request the fake API does not answer. */
-const test = base.extend<{ signedIn: boolean; writes: string[] }>({
+const test = base.extend<{ signedIn: boolean; writes: { call: string; body: unknown }[] }>({
   signedIn: [true, { option: true }],
   writes: [
     async ({ page, baseURL, signedIn }, use) => {
@@ -40,13 +41,22 @@ test('adds an item, ticks it off and keeps it in the cart after a reload', async
   await page.getByRole('button', { name: 'Add item', exact: true }).click();
   await expect(toBuy(page).getByText('Bananas')).toBeVisible();
 
+  // The sync that shows the tick on the server's side: waiting for it means the reload can't cut a request off.
+  const synced = page.waitForResponse(
+    async (r) => r.url().endsWith('/sync') && ((await r.json()) as Snapshot).items.some((i) => i.name === 'Bananas' && i.checked),
+  );
   await page.getByRole('button', { name: 'Check off Bananas' }).click();
   const cart = page.getByRole('region', { name: 'In cart' });
   await expect(cart.getByText('Bananas')).toBeVisible();
-  await expect.poll(() => writes.length).toBe(2);
-  expect(writes[0]).toBe('POST /items');
-  expect(writes[1]).toMatch(/^PATCH \/items\//);
+  await synced;
+  expect(writes.map((w) => w.call.split('/').slice(0, 2).join('/'))).toEqual(['POST /items', 'PATCH /items']);
+  expect(writes[1]?.body).toEqual({ checked: true });
 
+  // Without the saved list and queue, only the server can put Bananas in the cart after the reload.
+  await page.evaluate(() => {
+    localStorage.removeItem('grocery.snapshot');
+    localStorage.removeItem('grocery.queue');
+  });
   await page.reload();
   await expect(cart.getByText('Bananas')).toBeVisible();
 });

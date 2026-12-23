@@ -247,7 +247,7 @@ jobs:
             changed="unknown-base"
           fi
           echo "$changed"
-          deployable="$(grep -Ev '^(docs/|\.github/|tests/|scripts/|LICENSE$|pyrightconfig\.json$)|\.md$' <<<"$changed" || true)"
+          deployable="$(grep -Ev '^(docs/|\.github/|tests/|scripts/|frontend/e2e/|frontend/playwright\.config\.ts$|LICENSE$|pyrightconfig\.json$)|\.md$' <<<"$changed" || true)"
           if grep -qx '.github/workflows/ci.yml' <<<"$changed"; then deployable=yes; fi
           echo "deploy=$([ -n "$deployable" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
         env:

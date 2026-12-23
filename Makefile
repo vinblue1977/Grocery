@@ -34,7 +34,8 @@ frontend:           ## PWA: ESLint, TypeScript types, Vitest, Vite build and the
 	scripts/check_size.sh frontend/dist
 
 smoke:              ## The built PWA in WebKit at an iPhone size, on invented data (frontend/e2e)
-	cd frontend && VITE_API_URL=https://api.smoke.invalid npm run -s build && npm run -s smoke
+	cd frontend && npx --no-install playwright install webkit  # quick when present; fetches a new build after a Playwright bump
+	cd frontend && VITE_API_URL=https://api.smoke.invalid npm run -s build -- --outDir dist-smoke && npm run -s smoke
 
 privacy:            ## Fail on emails, AWS account IDs or denylisted names in tracked files (public repo)
 	scripts/check_personal_data.sh

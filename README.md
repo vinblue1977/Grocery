@@ -10,7 +10,7 @@ An optional iPhone widget (Scriptable, free) is in [`widget/`](widget/README.md)
 
 ```sh
 make install   # virtualenv, CDK CLI, PWA tools
-make check     # everything CI runs: privacy, lint, tests, frontend, audit, cdk-nag synth
+make check     # everything CI runs: privacy, lint, tests, frontend, browser smoke test, audit, cdk-nag synth
 ```
 
 ## Deploy

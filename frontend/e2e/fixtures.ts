@@ -22,14 +22,14 @@ const seed = (): Snapshot => ({
     { id: 'aaaaaaaaaaaa', name: 'Costco', order: 0 },
     { id: 'bbbbbbbbbbbb', name: 'Patel', order: 1 },
   ],
-  items: [item('111111111111', 'aaaaaaaaaaaa', 'Milk', 'Victor'), item('222222222222', 'bbbbbbbbbbbb', 'Basmati rice', 'Yara')],
+  items: [item('item00000001', 'aaaaaaaaaaaa', 'Milk', 'Victor'), item('item00000002', 'bbbbbbbbbbbb', 'Basmati rice', 'Yara')],
   frequent: [],
 });
 
 /** Answers the app's API calls, and returns the writes it received and any request nothing here answers. */
 export async function serve(page: Page, appOrigin: string) {
   const data = seed();
-  const writes: string[] = [];
+  const writes: { call: string; body: unknown }[] = [];
   const unexpected: string[] = [];
   const cors = { 'access-control-allow-origin': appOrigin, 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': '*' };
   const reply = (route: Route, body: unknown, status = 200) => route.fulfill({ status, headers: cors, json: body });
@@ -45,7 +45,7 @@ export async function serve(page: Page, appOrigin: string) {
         return route.abort();
       }
       if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-      if (request.method() !== 'GET') writes.push(call);
+      if (request.method() !== 'GET') writes.push({ call, body: request.postDataJSON() });
       if (call === 'GET /sync') return reply(route, data);
       if (call === 'GET /me') return reply(route, SESSION);
       if (call === 'GET /devices') return reply(route, { devices: [{ deviceId: 'd1', name: SESSION.deviceName, person: 'Victor', createdAt: 1, current: true }] });
