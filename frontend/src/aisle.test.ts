@@ -15,6 +15,16 @@ describe('aisleFor', () => {
     ['toilet paper', 'Household'],
     ['paper towel', 'Household'],
     ['AA hooks', 'Other'],
+    ['hot dogs', 'Meat & Fish'],
+    ['hot dog buns', 'Pantry'],
+    ['hot sauce', 'Pantry'],
+    ['curry powder', 'Pantry'],
+    ['chili powder', 'Pantry'],
+    ['garlic powder', 'Pantry'],
+    ['coconut oil', 'Pantry'],
+    ['peas', 'Produce'],
+    ['snap peas', 'Produce'],
+    ['split peas', 'Pantry'],
   ])('%s is in %s', (name, aisle) => expect(aisleFor(name)).toBe(aisle));
 });
 

@@ -29,6 +29,10 @@ const flush = () =>
   act(async () => {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   });
+const click = async (label: string) => {
+  act(() => (Array.from(root.querySelectorAll('button')).find((b) => b.textContent === label) as HTMLButtonElement).click());
+  await flush();
+};
 const input = () => root.querySelector('input[placeholder^="Add item"]') as HTMLInputElement;
 const type = (value: string) =>
   act(() => {
@@ -103,5 +107,50 @@ describe('aisle order', () => {
     act(() => (root.querySelector('[aria-label="Check off Bananas"]') as HTMLButtonElement).click());
     expect(headers()).toEqual([]);
     expect(names()).toEqual(['Milk']);
+  });
+
+  const produce = () => header('Produce').getAttribute('aria-expanded');
+  const collapse = () => act(() => header('Produce').click());
+
+  it('lets a header tap win over a highlight holding the section open', async () => {
+    collapse();
+    type('bananas');
+    await submit();
+    expect(produce()).toBe('true');
+    collapse();
+    expect(produce()).toBe('false');
+    expect(names()).not.toContain('Bananas');
+  });
+
+  it('reopens the section of an item put back from the cart', async () => {
+    act(() => header('Dairy').click());
+    act(() => (root.querySelector('[aria-label="Put Eggs back"]') as HTMLButtonElement).click());
+    await flush();
+    expect(localStorage.getItem('grocery.shut-aisles')).toBe('[]');
+  });
+
+  it('reopens the section of a deleted item brought back with Undo', async () => {
+    const more = snapshot();
+    more.items.push({ id: 'onions', storeId: 'c', name: 'Onions', note: '', checked: false, addedBy: 'Victor', updatedAt: 4 });
+    vi.mocked(api.sync).mockImplementation(() => Promise.resolve(more));
+    act(() => render(null, root));
+    act(() => render(<Harness />, root));
+    await flush();
+    act(() => (root.querySelector('[aria-label="Delete Bananas"]') as HTMLButtonElement).click());
+    collapse(); // Onions keeps the Produce header on screen while Bananas is gone
+    expect(produce()).toBe('false');
+    await click('Undo');
+    expect(produce()).toBe('true');
+    expect(names()).toContain('Bananas');
+  });
+
+  it('reopens every section a several-at-once add touches', async () => {
+    localStorage.setItem('grocery.shut-aisles', '["Produce","Pantry"]');
+    act(() => render(null, root));
+    act(() => render(<Harness />, root));
+    await flush();
+    type('onions, rice');
+    await submit();
+    expect(localStorage.getItem('grocery.shut-aisles')).toBe('[]');
   });
 });

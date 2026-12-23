@@ -23,7 +23,10 @@ export function aisleFor(name: string): Aisle {
   if (/\bfrozen\b/.test(lower)) return 'Frozen'; // wins over the food word: frozen peas, frozen chicken
   if (/\bcoconut milk\b/.test(lower)) return 'Pantry'; // shares the coconut's picture but comes in a can
   if (/\b(toilet paper|paper towels?|foil|trash bags?)\b/.test(lower)) return 'Household';
-  return BY_EMOJI.get(emojiFor(name)) ?? 'Other';
+  if (/\bhot ?dogs?\b(?! buns?)/.test(lower)) return 'Meat & Fish'; // not a pet, despite the "dog"
+  if (/\b(hot sauce|coconut oil|(curry|chill?i|garlic) powder|(chick|split) peas?)\b/.test(lower)) return 'Pantry';
+  // Peas have no picture, so anything else that has one ("pea soup") still goes by it.
+  return BY_EMOJI.get(emojiFor(name)) ?? (/\bpeas?\b/.test(lower) ? 'Produce' : 'Other');
 }
 
 /** The non-empty sections in walking order; items keep their order within one. */
