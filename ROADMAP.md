@@ -30,10 +30,13 @@ Ideas for the Grocery app, roughly in the order to do them. Everything stays on 
 - Settings cards (You, Appearance, Stores) start collapsed
 - Checked on a real iPhone: offline edit and replay, and the paper-list scan on a handwritten list
 
+- Duplicate nudge: adding a name already in that store asks first (Add anyway, Put back on list, or Add now for a resting item)
+- Several at once: "milk, eggs, bread" (commas, semicolons or pasted lines) adds each one, with a preview and Undo
+
 ## Next
 
 - **Aisle or category order** so a list matches how you walk the store (Costco, Patel, etc.). Group items by store department (Produce, Dairy & Eggs, Meat, Pantry, Frozen, Household) using the existing emoji/keyword mappings with collapsible section headers, avoiding scrolling up and down while shopping.
-- **Haptic feedback.** Subtle vibrations on item check-off, swipe-to-delete, and quick-add chips (`navigator.vibrate`) to give the PWA a native iOS feel.
+- **Haptic feedback.** Subtle vibrations on check-off and swipe would feel native, but iOS Safari does not support `navigator.vibrate`, so it would do nothing on either iPhone. Revisit if Safari adds it.
 
 ## Soon
 
@@ -55,7 +58,6 @@ Ideas for the Grocery app, roughly in the order to do them. Everything stays on 
 - **Deploy retry.** The deploy decision looks only at the current push, so a failed deploy followed by a docs-only merge isn't retried; consider comparing against what is live.
 - **Dependabot majors.** The pip, Actions and root npm groups still auto-merge major bumps (frontend majors are held back); add a guard if one ever bites.
 - **Shared header component** for the Lists and Settings headers; one error boundary around the app.
-- **minimatch alert (dev-only).** No patched release exists; dismiss it or wait for ESLint to move.
 - **Extra read when adding an item (the device name lookup).** Saves nothing at provisioned capacity; skipped with the ETag work above.
 - **Retire a stale token** automatically for devices unused for months.
 - **Shared OIDC provider.** The deploy role trusts the AWS account's single GitHub OIDC provider, shared with the other projects. Deleting the stack that owns it breaks every deploy until it is recreated (this happened once); keep that in mind before deleting a stack.

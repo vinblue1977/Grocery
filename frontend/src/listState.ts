@@ -148,3 +148,36 @@ export function applyOp(data: Snapshot, op: Op): Snapshot {
 }
 
 export const applyOps = (data: Snapshot, ops: Op[]): Snapshot => ops.reduce(applyOp, data);
+
+const sameName = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** "milk, eggs; bread" as separate names, each once. A comma between digits ("1,000") does not split, and "and" never does. */
+export function splitNames(text: string): string[] {
+  const seen = new Set<string>();
+  return text
+    .replace(/(\d),(?=\d)/g, '$1\u0000')
+    .split(/[,;\n]/)
+    .map((part) => part.replaceAll('\u0000', ',').trim().slice(0, 80))
+    .filter((name) => {
+      const key = sameName(name);
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+export interface Match {
+  item: Item;
+  where: 'list' | 'cart' | 'resting';
+}
+
+/** The item of this name already in this store: the to-buy one first, then one in the cart, then one coming back. */
+export function findExisting(items: Item[], storeId: string, name: string): Match | null {
+  const key = sameName(name);
+  const { toBuy, inCart, resting } = forStore(items, storeId);
+  for (const [where, list] of [['list', toBuy], ['cart', inCart], ['resting', resting]] as const) {
+    const item = list.find((i) => sameName(i.name) === key);
+    if (item) return { item, where };
+  }
+  return null;
+}

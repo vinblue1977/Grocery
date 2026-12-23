@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { Api, Item } from './api';
+import type { Api, Item, ItemUpdate } from './api';
 import { Celebration } from './Celebration';
 import { EditSheet, type ItemChanges } from './EditSheet';
 import { emojiFor } from './emoji';
 import { newId } from './ids';
 import { arrivalFromOthers } from './news';
 import { avatarColor, firstWord, greeting, initial } from './people';
-import { DAY_MS, forStore, isLastToBuy, isResting, withItemUpdate, nextStore, pickStore, suggestionsFor, withChecked, withNewItem, withNewStore, withoutChecked, withEditedItem, withoutFrequent, withoutItem, withPinned } from './listState';
+import { DAY_MS, forStore, isLastToBuy, isResting, withItemUpdate, nextStore, pickStore, suggestionsFor, withChecked, withNewItem, withNewStore, withoutChecked, withEditedItem, withoutFrequent, withoutItem, withPinned, findExisting, splitNames, type Match } from './listState';
 import type { Session } from './session';
 import { ScanSheet } from './ScanSheet';
 import { SwipeRow } from './SwipeRow';
@@ -70,6 +70,11 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
   const storeInput = useRef<HTMLInputElement>(null);
   const { data, serverSnapshot, error, mutate, pending, sending, offline, problem, dismissProblem } = lists;
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [asked, setAsked] = useState<{ storeId: string; name: string } | null>(null); // a name that was added but is already there
+  const [glow, setGlow] = useState<string[]>([]); // rows just added or brought back here, highlighted without the "New" tag
+  const [addedBar, setAddedBar] = useState<{ text: string; run: () => void } | null>(null);
+  const glowTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const addedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   dataRef.current = data;
 
   // A store chosen when it was added but never created (the add was refused) must not linger as the remembered selection.
@@ -145,7 +150,7 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
   useEffect(() => {
     const pops = popTimers.current;
     return () => {
-      for (const t of [toastTimer, freshTimer, clearedTimer, noticeTimer, trashTimer]) clearTimeout(t.current);
+      for (const t of [toastTimer, freshTimer, clearedTimer, noticeTimer, trashTimer, glowTimer, addedTimer]) clearTimeout(t.current);
       for (const t of pops.values()) clearTimeout(t);
     };
   }, []);
@@ -238,6 +243,7 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
 
   const choose = (id: string) => {
     setWanted(id);
+    setAsked(null);
     setCelebrating(null);
     try {
       localStorage.setItem(LAST_STORE, id);
@@ -246,18 +252,99 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
     }
   };
 
-  const add = (name: string) => {
-    const clean = name.trim();
-    if (!clean || !storeId) return;
-    setText('');
+  const addNew = (name: string, store: string) => {
     const id = newId();
+    void mutate(
+      (d) => withNewItem(d, id, store, name, session.person),
+      { kind: 'addItem', id, storeId: store, name, addedBy: session.person },
+    );
+    return id;
+  };
+  const update = (id: string, changes: ItemUpdate) =>
+    void mutate((d) => withItemUpdate(d, id, changes, Date.now()), { kind: 'updateItem', id, changes });
+
+  const highlight = (ids: string[]) => {
+    setGlow(ids);
+    clearTimeout(glowTimer.current);
+    glowTimer.current = setTimeout(() => setGlow([]), FRESH_MS);
+  };
+
+  // Puts a cart or coming-back item on the list again, and returns how to reverse that.
+  const bringBack = ({ item, where }: Match) => {
+    // A "Done shopping" still waiting for Undo has not rested this item yet: send it first, or it would rest it afterwards.
+    if (gone.has(item.id)) commitTrash();
+    update(item.id, where === 'cart' ? { checked: false } : { resting: false });
+    // Resting again starts the interval from today: the server has no way to restore the earlier return day.
+    return () => update(item.id, where === 'cart' ? { checked: true } : { resting: true });
+  };
+
+  const starting = () => {
+    setText('');
+    setAsked(null);
     setCelebrating(null);
     setCleared(null);
     clearTimeout(clearedTimer.current);
-    void mutate(
-      (d) => withNewItem(d, id, storeId, clean, session.person),
-      { kind: 'addItem', id, storeId, name: clean, addedBy: session.person },
-    );
+  };
+
+  // One name: if it is already in this store, ask instead of adding it twice.
+  const add = (name: string) => {
+    const clean = name.trim();
+    if (!clean || !storeId) return;
+    if (findExisting(shown, storeId, clean)) {
+      setAsked({ storeId, name: clean });
+      return;
+    }
+    starting();
+    addNew(clean, storeId);
+  };
+
+  // Several names at once: ones already to buy are skipped, ones in the cart or coming back are brought back.
+  const addSeveral = (names: string[]) => {
+    if (!storeId) return;
+    const found = names.map((name) => ({ name, match: findExisting(shown, storeId, name) }));
+    const skipped = found.flatMap((f) => (f.match?.where === 'list' ? [f.match.item.name] : []));
+    starting();
+    const reverse: (() => void)[] = [];
+    const ids: string[] = [];
+    for (const { name, match } of found) {
+      if (!match) {
+        const id = addNew(name, storeId);
+        ids.push(id);
+        reverse.push(() => void mutate((d) => withoutItem(d, id), { kind: 'deleteItem', id }));
+      } else if (match.where !== 'list') {
+        ids.push(match.item.id);
+        reverse.push(bringBack(match));
+      }
+    }
+    if (ids.length === 0) {
+      say('Those are all on the list already');
+      return;
+    }
+    highlight(ids);
+    const there = skipped.length === 0 ? '' : skipped.length === 1 ? ` · ${skipped[0]} was already there` : ` · ${skipped.length} were already there`;
+    clearTimeout(addedTimer.current);
+    addedTimer.current = setTimeout(() => setAddedBar(null), UNDO_MS);
+    setAddedBar({
+      text: skipped.length ? `Added ${ids.length}${there}` : `Added ${ids.length} item${ids.length === 1 ? '' : 's'}`,
+      run: () => {
+        clearTimeout(addedTimer.current);
+        setAddedBar(null);
+        for (const undo of reverse) undo();
+      },
+    });
+  };
+
+  const names = splitNames(text);
+  const submit = () => {
+    if (names.length > 1) addSeveral(names);
+    else if (names[0]) add(names[0]);
+    else itemInput.current?.focus(); // nothing typed: bring up the keyboard instead of doing nothing
+  };
+  // Worked out on every render, so the question goes away by itself if the other phone changes the answer.
+  const match = asked && asked.storeId === storeId ? findExisting(shown, storeId, asked.name) : null;
+  const dropQuestion = () => {
+    setAsked(null);
+    setText('');
   };
 
   // Done shopping for one store (its tab) or for all of them (the All tab).
@@ -315,7 +402,7 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
 
   const toBuyRow = (item: Item) => (
     <SwipeRow key={item.id} onDelete={() => deleteItem(item)}>
-      <div class={fresh.includes(item.id) ? 'it fresh' : 'it'}>
+      <div class={fresh.includes(item.id) || glow.includes(item.id) || match?.item.id === item.id ? 'it fresh' : 'it'}>
         <button
           type="button"
           class="ck"
@@ -517,17 +604,30 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
             class="add"
             onSubmit={(e) => {
               e.preventDefault();
-              if (text.trim()) add(text);
-              else itemInput.current?.focus(); // nothing typed: bring up the keyboard instead of doing nothing
+              submit();
             }}
           >
             <input
               ref={itemInput}
               value={text}
-              maxLength={80}
+              maxLength={500}
               enterkeyhint="done"
               placeholder={`Add item to ${data.stores.find((s) => s.id === storeId)?.name ?? ''}…`}
-              onInput={(e) => setText(e.currentTarget.value)}
+              onInput={(e) => {
+                setAsked(null);
+                setText(e.currentTarget.value);
+              }}
+              onPaste={(e) => {
+                // A one-line box would glue a pasted list together, so line breaks become commas first.
+                const pasted = e.clipboardData?.getData('text') ?? '';
+                if (!/[\r\n]/.test(pasted)) return;
+                e.preventDefault();
+                const box = e.currentTarget;
+                const from = box.selectionStart ?? box.value.length;
+                const to = box.selectionEnd ?? from;
+                setAsked(null);
+                setText((box.value.slice(0, from) + pasted.trim().replace(/[\r\n]+/g, ', ') + box.value.slice(to)).slice(0, 500));
+              }}
             />
             <button type="button" class="camera" aria-label="Add from a photo of a paper list" disabled={offline || pending > 0} onClick={() => picker.current?.click()}>
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -539,6 +639,54 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
               ＋
             </button>
           </form>
+
+          {names.length > 1 && (
+            <div class="prev">
+              {(() => {
+                const found = names.map((name) => ({ name, there: findExisting(shown, storeId, name)?.where === 'list' }));
+                const adding = found.filter((f) => !f.there).length;
+                return (
+                  <>
+                    <span>{adding ? `Adds ${adding} item${adding === 1 ? '' : 's'}` : 'All on the list already'}</span>
+                    {found.map((f) => (
+                      <i key={f.name} class={f.there ? 'skip' : ''}>
+                        {f.there ? `${f.name} · on list` : `${emojiFor(f.name)} ${f.name}`}
+                      </i>
+                    ))}
+                  </>
+                );
+              })()}
+            </div>
+          )}
+
+          {match && (
+            <div class="nudge" role="alert">
+              <span>
+                <b>{match.item.name}</b>{' '}
+                {match.where === 'list' ? `is already on ${storeLabel}` : match.where === 'cart' ? 'is already in the cart' : `is coming back ${dayLabel(match.item.returnsAt ?? 0)}`}
+              </span>
+              <div>
+                <button
+                  type="button"
+                  class="pri"
+                  onClick={() => {
+                    const name = asked?.name ?? match.item.name;
+                    starting();
+                    if (match.where === 'list') highlight([addNew(name, storeId)]);
+                    else {
+                      bringBack(match);
+                      highlight([match.item.id]);
+                    }
+                  }}
+                >
+                  {match.where === 'list' ? 'Add anyway' : match.where === 'cart' ? 'Put back on list' : 'Add now'}
+                </button>
+                <button type="button" onClick={dropQuestion}>
+                  {match.where === 'list' ? 'OK' : 'Cancel'}
+                </button>
+              </div>
+            </div>
+          )}
 
           {(offline || pending > 0) && <small class="muted">{offline ? 'Photo scan needs a connection.' : 'Photo scan waits until your changes are sent.'}</small>}
 
@@ -700,6 +848,14 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
           <div class="toast">
             <span>{undoBar.text}</span>
             <button type="button" onClick={undoBar.run}>
+              Undo
+            </button>
+          </div>
+        )}
+        {addedBar && (
+          <div class="toast">
+            <span>{addedBar.text}</span>
+            <button type="button" onClick={addedBar.run}>
               Undo
             </button>
           </div>
