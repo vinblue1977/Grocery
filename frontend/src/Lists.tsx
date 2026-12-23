@@ -253,6 +253,8 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
   };
 
   const addNew = (name: string, store: string) => {
+    // A delete of this name still waiting for Undo is sent first, or Undo would bring back a second row.
+    if (findExisting(data.items.filter((i) => gone.has(i.id) && !shown.some((s) => s.id === i.id)), store, name)) commitTrash();
     const id = newId();
     void mutate(
       (d) => withNewItem(d, id, store, name, session.person),
@@ -274,6 +276,7 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
   const bringBack = ({ item, where }: Match) => {
     // A "Done shopping" still waiting for Undo has not rested this item yet: send it first, or it would rest it afterwards.
     if (gone.has(item.id)) commitTrash();
+    setAsked(null); // it is back on the list now, which is not a reason to ask about adding it again
     update(item.id, where === 'cart' ? { checked: false } : { resting: false });
     return where === 'cart' ? () => update(item.id, { checked: true }) : null;
   };
@@ -637,6 +640,8 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
                 e.preventDefault();
                 const next = pasteNames(box.value, from, to, pasted);
                 setAsked(null);
+                box.value = next.text; // set here as well, so the cursor can go after what was pasted rather than to the end
+                box.setSelectionRange(next.caret, next.caret);
                 setText(next.text);
                 if (next.cut) say('Too long to paste in one go: the last names were left out');
               }}
@@ -655,14 +660,14 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
           {names.length > 1 && (
             <div class="prev">
               {(() => {
-                const found = names.map((name) => ({ name, there: findExisting(shown, storeId, name)?.where === 'list' }));
-                const adding = found.filter((f) => !f.there).length;
+                const found = names.map((name) => ({ name, where: findExisting(shown, storeId, name)?.where }));
+                const adding = found.filter((f) => f.where !== 'list').length;
                 return (
                   <>
                     <span>{adding ? `Adds ${adding} item${adding === 1 ? '' : 's'}` : 'All on the list already'}</span>
                     {found.map((f) => (
-                      <i key={f.name} class={f.there ? 'skip' : ''}>
-                        {f.there ? `${f.name} · on list` : `${emojiFor(f.name)} ${f.name}`}
+                      <i key={f.name} class={f.where === 'list' ? 'skip' : ''}>
+                        {f.where === 'list' ? `${f.name} · on list` : `${emojiFor(f.name)} ${f.name}${f.where === 'cart' ? ' · in cart' : f.where === 'resting' ? ' · coming back' : ''}`}
                       </i>
                     ))}
                   </>

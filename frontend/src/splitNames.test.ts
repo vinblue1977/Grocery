@@ -27,11 +27,20 @@ describe('long names with emoji', () => {
 });
 
 describe('pasteNames', () => {
+  it('strips list markers from pasted lines but not from names', () => {
+    const list = '- milk\n* eggs\n\u2022bread\n1. rice\n2) tea\n- [ ] ghee\n[x] salt\n7up\n2% milk\n1.5 l juice';
+    expect(pasteNames('', 0, 0, list).text).toBe('milk, eggs, bread, rice, tea, ghee, salt, 7up, 2% milk, 1.5 l juice');
+    expect(pasteNames('', 0, 0, '- milk\n').text).toBe('milk');
+  });
+  it('puts the cursor after what was pasted', () => {
+    expect(pasteNames('milk, tea', 4, 4, 'bread\nrice').caret).toBe('milk, bread, rice'.length);
+    expect(pasteNames('ab', 1, 1, 'x\n').caret).toBe(2);
+  });
   it('pastes one line with a trailing newline as usual', () => {
-    expect(pasteNames('almond ', 7, 7, 'milk\n')).toEqual({ text: 'almond milk', cut: false });
+    expect(pasteNames('almond ', 7, 7, 'milk\n')).toMatchObject({ text: 'almond milk', cut: false });
   });
   it('never wipes or glues onto typed text when a long line does not fit', () => {
-    expect(pasteNames('tea', 3, 3, 'x'.repeat(600))).toEqual({ text: 'tea', cut: true });
+    expect(pasteNames('tea', 3, 3, 'x'.repeat(600))).toMatchObject({ text: 'tea', cut: true });
     const long = Array.from({ length: 80 }, (_, i) => `thing ${i}`).join(', ');
     const { text, cut } = pasteNames('tea', 3, 3, long);
     expect(cut).toBe(true);
@@ -48,7 +57,7 @@ describe('pasteNames', () => {
     expect(cut).toBe(true);
     expect(text.length).toBeLessThanOrEqual(500);
     expect(text).toMatch(/, item number \d+$/);
-    expect(pasteNames('', 0, 0, 'x'.repeat(600))).toEqual({ text: '', cut: true });
+    expect(pasteNames('', 0, 0, 'x'.repeat(600))).toMatchObject({ text: '', cut: true });
   });
 });
 

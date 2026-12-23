@@ -112,6 +112,8 @@ describe('several at once', () => {
     type('milk, eggs, tea, bread');
     expect(root.querySelector('.prev')?.textContent).toContain('Adds 3 items');
     expect(root.querySelector('.prev .skip')?.textContent).toBe('milk · on list');
+    expect(root.querySelector('.prev')?.textContent).toContain('eggs · in cart');
+    expect(root.querySelector('.prev')?.textContent).toContain('tea · coming back');
     await submit();
     expect(api.addItem).toHaveBeenCalledTimes(1);
     expect(api.addItem).toHaveBeenCalledWith('c', 'bread', undefined, expect.any(String));
@@ -196,5 +198,37 @@ describe('after the question and Done shopping', () => {
     expect(api.clearChecked).toHaveBeenCalledWith('c');
     expect(api.updateItem).toHaveBeenCalledWith('eggs', { resting: false });
     expect(vi.mocked(api.clearChecked).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.updateItem).mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it('the row\'s "Add now" closes the question instead of turning it into "Add anyway"', async () => {
+    type('Tea');
+    await submit();
+    await click('Show ›');
+    act(() => (root.querySelector('[aria-label="Add Tea now"]') as HTMLElement).click());
+    await flush();
+    expect(nudge()).toBe('');
+  });
+
+  it('sends a pending delete before adding the same name again', async () => {
+    act(() => (root.querySelector('[aria-label="Delete Milk"]') as HTMLElement).click());
+    await flush();
+    type('milk');
+    await submit();
+    expect(api.deleteItem).toHaveBeenCalledWith('milk');
+    expect(api.addItem).toHaveBeenCalledWith('c', 'milk', undefined, expect.any(String));
+    expect(button('Undo')).toBeUndefined();
+    expect(vi.mocked(api.deleteItem).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.addItem).mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it('leaves the cursor after a paste in the middle', () => {
+    type('milk, tea');
+    input().setSelectionRange(4, 4);
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: { getData: () => 'bread\nrice' } });
+    act(() => {
+      input().dispatchEvent(event);
+    });
+    expect(input().value).toBe('milk, bread, rice, tea');
+    expect(input().selectionStart).toBe('milk, bread, rice'.length);
   });
 });
