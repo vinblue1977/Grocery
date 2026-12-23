@@ -17,7 +17,7 @@ interface Props {
   stores: Store[];
   currentStoreId: string | null;
   onClose: () => void;
-  onAdded: (result: { added: number; skipped: number }) => void;
+  onAdded: (result: { added: number; skipped: number; names: string[] }) => void;
 }
 
 /** Reads a photo of a paper list, then lets the person fix and confirm the items. Nothing is added until they tap Add. */
@@ -71,7 +71,7 @@ export function ScanSheet({ api, file, stores, currentStoreId, onClose, onAdded 
     setError('');
     const items: NewItem[] = chosen.map((r) => ({ name: r.name.trim(), note: r.note, storeId: r.storeId }));
     try {
-      onAdded(await api.addItems(items));
+      onAdded({ ...(await api.addItems(items)), names: items.map((i) => i.name) });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not add the items');
       setBusy(false);

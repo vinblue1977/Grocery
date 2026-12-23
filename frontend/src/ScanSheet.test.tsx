@@ -88,7 +88,7 @@ describe('ScanSheet', () => {
       { name: 'Whole milk', note: '2 gal', storeId: 'c' },
       { name: 'Toor dal', note: '1 kg', storeId: 'c' },
     ]);
-    expect(onAdded).toHaveBeenCalledWith({ added: 3, skipped: 0 });
+    expect(onAdded).toHaveBeenCalledWith({ added: 3, skipped: 0, names: expect.any(Array) });
   });
 
   it('says so when nothing was found and cannot add', async () => {
