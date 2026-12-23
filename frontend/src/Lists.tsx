@@ -6,7 +6,7 @@ import { emojiFor } from './emoji';
 import { newId } from './ids';
 import { arrivalFromOthers } from './news';
 import { avatarColor, firstWord, greeting, initial } from './people';
-import { DAY_MS, forStore, isLastToBuy, isResting, withItemUpdate, nextStore, pickStore, suggestionsFor, withChecked, withNewItem, withNewStore, withoutChecked, withEditedItem, withoutFrequent, withoutItem, withPinned, findExisting, splitNames, type Match } from './listState';
+import { DAY_MS, forStore, isLastToBuy, isResting, withItemUpdate, nextStore, pickStore, suggestionsFor, withChecked, withNewItem, withNewStore, withoutChecked, withEditedItem, withoutFrequent, withoutItem, withPinned, findExisting, splitNames, splitParts, pasteNames, MAX_NAME, MAX_ADD_TEXT, type Match } from './listState';
 import type { Session } from './session';
 import { ScanSheet } from './ScanSheet';
 import { SwipeRow } from './SwipeRow';
@@ -72,7 +72,7 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [asked, setAsked] = useState<{ storeId: string; name: string } | null>(null); // a name that was added but is already there
   const [glow, setGlow] = useState<string[]>([]); // rows just added or brought back here, highlighted without the "New" tag
-  const [addedBar, setAddedBar] = useState<{ text: string; run: () => void } | null>(null);
+  const [addedBar, setAddedBar] = useState<{ text: string; run?: () => void } | null>(null);
   const glowTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const addedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   dataRef.current = data;
@@ -269,13 +269,13 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
     glowTimer.current = setTimeout(() => setGlow([]), FRESH_MS);
   };
 
-  // Puts a cart or coming-back item on the list again, and returns how to reverse that.
+  // Puts a cart or coming-back item on the list again. Returns how to reverse that, if it can be: resting an item again would
+  // start a whole new interval from today (the server can't restore the earlier return day), so that is not offered.
   const bringBack = ({ item, where }: Match) => {
     // A "Done shopping" still waiting for Undo has not rested this item yet: send it first, or it would rest it afterwards.
     if (gone.has(item.id)) commitTrash();
     update(item.id, where === 'cart' ? { checked: false } : { resting: false });
-    // Resting again starts the interval from today: the server has no way to restore the earlier return day.
-    return () => update(item.id, where === 'cart' ? { checked: true } : { resting: true });
+    return where === 'cart' ? () => update(item.id, { checked: true }) : null;
   };
 
   const starting = () => {
@@ -306,6 +306,7 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
     starting();
     const reverse: (() => void)[] = [];
     const ids: string[] = [];
+    const kept: string[] = []; // came back from resting: Undo leaves these on the list
     for (const { name, match } of found) {
       if (!match) {
         const id = addNew(name, storeId);
@@ -313,7 +314,9 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
         reverse.push(() => void mutate((d) => withoutItem(d, id), { kind: 'deleteItem', id }));
       } else if (match.where !== 'list') {
         ids.push(match.item.id);
-        reverse.push(bringBack(match));
+        const undo = bringBack(match);
+        if (undo) reverse.push(undo);
+        else kept.push(match.item.name);
       }
     }
     if (ids.length === 0) {
@@ -324,24 +327,31 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
     const there = skipped.length === 0 ? '' : skipped.length === 1 ? ` · ${skipped[0]} was already there` : ` · ${skipped.length} were already there`;
     clearTimeout(addedTimer.current);
     addedTimer.current = setTimeout(() => setAddedBar(null), UNDO_MS);
+    const keeps = !kept.length || !reverse.length ? '' : ` · Undo keeps ${kept.length === 1 ? kept[0] : `${kept.length} that were coming back`}`;
+    const added = skipped.length ? `Added ${ids.length}${there}` : `Added ${ids.length} item${ids.length === 1 ? '' : 's'}`;
     setAddedBar({
-      text: skipped.length ? `Added ${ids.length}${there}` : `Added ${ids.length} item${ids.length === 1 ? '' : 's'}`,
-      run: () => {
-        clearTimeout(addedTimer.current);
-        setAddedBar(null);
-        for (const undo of reverse) undo();
-      },
+      text: added + keeps,
+      ...(reverse.length > 0 && {
+        run: () => {
+          clearTimeout(addedTimer.current);
+          setAddedBar(null);
+          for (const undo of reverse) undo();
+        },
+      }),
     });
   };
 
   const names = splitNames(text);
   const submit = () => {
+    if (splitParts(text).some((part) => part.length > MAX_NAME)) say(`Long names were cut to ${MAX_NAME} characters`);
     if (names.length > 1) addSeveral(names);
     else if (names[0]) add(names[0]);
     else itemInput.current?.focus(); // nothing typed: bring up the keyboard instead of doing nothing
   };
   // Worked out on every render, so the question goes away by itself if the other phone changes the answer.
   const match = asked && asked.storeId === storeId ? findExisting(shown, storeId, asked.name) : null;
+  // Once the item it asked about is gone, the question is over: it must not come back by itself if the item does.
+  if (asked && asked.storeId === storeId && !match) setAsked(null);
   const dropQuestion = () => {
     setAsked(null);
     setText('');
@@ -488,7 +498,7 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
         type="button"
         class="again"
         aria-label={`Add ${item.name} now`}
-        onClick={() => void mutate((d) => withItemUpdate(d, item.id, { resting: false }, Date.now()), { kind: 'updateItem', id: item.id, changes: { resting: false } })}
+        onClick={() => void bringBack({ item, where: 'resting' })}
       >
         Add now
       </button>
@@ -610,7 +620,7 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
             <input
               ref={itemInput}
               value={text}
-              maxLength={500}
+              maxLength={MAX_ADD_TEXT}
               enterkeyhint="done"
               placeholder={`Add item to ${data.stores.find((s) => s.id === storeId)?.name ?? ''}…`}
               onInput={(e) => {
@@ -618,15 +628,17 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
                 setText(e.currentTarget.value);
               }}
               onPaste={(e) => {
-                // A one-line box would glue a pasted list together, so line breaks become commas first.
                 const pasted = e.clipboardData?.getData('text') ?? '';
-                if (!/[\r\n]/.test(pasted)) return;
-                e.preventDefault();
                 const box = e.currentTarget;
                 const from = box.selectionStart ?? box.value.length;
                 const to = box.selectionEnd ?? from;
+                // A one-line box would glue a pasted list together and silently cut a long one, so both are handled here.
+                if (!/[\r\n]/.test(pasted) && box.value.length - (to - from) + pasted.length <= MAX_ADD_TEXT) return;
+                e.preventDefault();
+                const next = pasteNames(box.value, from, to, pasted);
                 setAsked(null);
-                setText((box.value.slice(0, from) + pasted.trim().replace(/[\r\n]+/g, ', ') + box.value.slice(to)).slice(0, 500));
+                setText(next.text);
+                if (next.cut) say('Too long to paste in one go: the last names were left out');
               }}
             />
             <button type="button" class="camera" aria-label="Add from a photo of a paper list" disabled={offline || pending > 0} onClick={() => picker.current?.click()}>
@@ -855,9 +867,11 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
         {addedBar && (
           <div class="toast">
             <span>{addedBar.text}</span>
-            <button type="button" onClick={addedBar.run}>
-              Undo
-            </button>
+            {addedBar.run && (
+              <button type="button" onClick={addedBar.run}>
+                Undo
+              </button>
+            )}
           </div>
         )}
         {toast && (

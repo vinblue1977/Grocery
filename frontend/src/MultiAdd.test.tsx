@@ -117,12 +117,12 @@ describe('several at once', () => {
     expect(api.addItem).toHaveBeenCalledWith('c', 'bread', undefined, expect.any(String));
     expect(api.updateItem).toHaveBeenCalledWith('eggs', { checked: false });
     expect(api.updateItem).toHaveBeenCalledWith('tea', { resting: false });
-    expect(root.textContent).toContain('Added 3 · Milk was already there');
+    expect(root.textContent).toContain('Added 3 · Milk was already there · Undo keeps Tea');
     await click('Undo');
     const id = vi.mocked(api.addItem).mock.calls[0]?.[3];
     expect(api.deleteItem).toHaveBeenCalledWith(id);
     expect(api.updateItem).toHaveBeenCalledWith('eggs', { checked: true });
-    expect(api.updateItem).toHaveBeenCalledWith('tea', { resting: true });
+    expect(api.updateItem).not.toHaveBeenCalledWith('tea', { resting: true });
   });
 
   it('treats a name repeated in one line as a single add', async () => {
@@ -138,5 +138,63 @@ describe('several at once', () => {
       input().dispatchEvent(paste);
     });
     expect(input().value).toBe('bread, rice');
+  });
+
+  const paste = (value: string) => {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: { getData: () => value } });
+    act(() => {
+      input().dispatchEvent(event);
+    });
+  };
+
+  it('does not glue a pasted list to what was typed', () => {
+    type('milk');
+    input().setSelectionRange(4, 4);
+    paste('bread\nrice');
+    expect(input().value).toBe('milk, bread, rice');
+  });
+
+  it('says when a long paste or a long name was cut', async () => {
+    paste(Array.from({ length: 60 }, (_, i) => `thing ${i}`).join(', '));
+    expect(root.textContent).toContain('the last names were left out');
+    expect(input().value).toMatch(/thing \d+$/);
+    type('y'.repeat(90));
+    await submit();
+    expect(root.textContent).toContain('Long names were cut to 80 characters');
+    expect(api.addItem).toHaveBeenCalledWith('c', 'y'.repeat(80), undefined, expect.any(String));
+  });
+});
+
+describe('after the question and Done shopping', () => {
+  it('does not ask again when a removed item comes back', async () => {
+    type('milk');
+    await submit();
+    act(() => (root.querySelector('[aria-label="Delete Milk"]') as HTMLElement).click());
+    await flush();
+    expect(nudge()).toBe('');
+    await click('Undo');
+    expect(root.textContent).toContain('Milk');
+    expect(nudge()).toBe('');
+  });
+
+  it('"Add now" works while Done shopping can still be undone', async () => {
+    vi.mocked(api.sync).mockImplementation(() => {
+      const next = snapshot();
+      next.items = next.items.map((i) => (i.id === 'eggs' ? { ...i, repeatDays: 7 } : i));
+      return Promise.resolve(next);
+    });
+    api.clearChecked = vi.fn().mockResolvedValue(undefined);
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await flush();
+    await click('Done shopping');
+    await click('Show ›');
+    act(() => (root.querySelector('[aria-label="Add Eggs now"]') as HTMLElement).click());
+    await flush();
+    expect(api.clearChecked).toHaveBeenCalledWith('c');
+    expect(api.updateItem).toHaveBeenCalledWith('eggs', { resting: false });
+    expect(vi.mocked(api.clearChecked).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.updateItem).mock.invocationCallOrder[0] ?? 0);
   });
 });

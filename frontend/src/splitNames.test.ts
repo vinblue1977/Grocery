@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from './api';
-import { findExisting, splitNames } from './listState';
+import { findExisting, pasteNames, splitNames } from './listState';
 
 const item = (over: Partial<Item>): Item => ({ id: 'a', storeId: 's', name: 'Milk', note: '', checked: false, addedBy: 'Victor', updatedAt: 1, ...over });
 
@@ -10,6 +10,27 @@ describe('splitNames', () => {
   });
   it('keeps "and" and a comma between digits, and drops repeats', () => {
     expect(splitNames('mac and cheese, 1,000 island, Milk, milk')).toEqual(['mac and cheese', '1,000 island', 'Milk']);
+  });
+});
+
+describe('splitNames and digits', () => {
+  it('protects only a comma before exactly three digits', () => {
+    expect(splitNames('V8,7up')).toEqual(['V8', '7up']);
+    expect(splitNames('1,000,000 island, 2,50 kg')).toEqual(['1,000,000 island', '2', '50 kg']);
+  });
+});
+
+describe('pasteNames', () => {
+  it('keeps a pasted list apart from the text around it', () => {
+    expect(pasteNames('milk', 4, 4, 'bread\nrice\n').text).toBe('milk, bread, rice');
+    expect(pasteNames('milk, tea', 6, 6, 'bread,\r\nrice').text).toBe('milk, bread, rice, tea');
+  });
+  it('drops whole names from the end of a long paste', () => {
+    const { text, cut } = pasteNames('', 0, 0, Array.from({ length: 80 }, (_, i) => `item number ${i}`).join('\n'));
+    expect(cut).toBe(true);
+    expect(text.length).toBeLessThanOrEqual(500);
+    expect(text).toMatch(/, item number \d+$/);
+    expect(pasteNames('', 0, 0, 'x'.repeat(600))).toEqual({ text: '', cut: true });
   });
 });
 

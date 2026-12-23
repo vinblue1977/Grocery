@@ -151,19 +151,49 @@ export const applyOps = (data: Snapshot, ops: Op[]): Snapshot => ops.reduce(appl
 
 const sameName = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
 
-/** "milk, eggs; bread" as separate names, each once. A comma between digits ("1,000") does not split, and "and" never does. */
+export const MAX_NAME = 80;
+export const MAX_ADD_TEXT = 500;
+
+// "1,000" is one number, not two names: only a comma followed by exactly three digits is protected ("V8,7up" still splits).
+// The stand-in is one character, so positions in the text do not move.
+const protect = (text: string) => text.replace(/(\d),(?=\d{3}(?!\d))/g, '$1\u0000');
+
+/** The names in a line as typed, before they are capped or de-duplicated. "and" never splits. */
+export const splitParts = (text: string): string[] =>
+  protect(text)
+    .split(/[,;\n]/)
+    .map((part) => part.replaceAll('\u0000', ',').trim())
+    .filter(Boolean);
+
+/** "milk, eggs; bread" as separate names, each once and at most MAX_NAME long. */
 export function splitNames(text: string): string[] {
   const seen = new Set<string>();
-  return text
-    .replace(/(\d),(?=\d)/g, '$1\u0000')
-    .split(/[,;\n]/)
-    .map((part) => part.replaceAll('\u0000', ',').trim().slice(0, 80))
+  return splitParts(text)
+    .map((part) => part.slice(0, MAX_NAME).trim())
     .filter((name) => {
       const key = sameName(name);
-      if (!key || seen.has(key)) return false;
+      if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
+}
+
+/**
+ * The add box after pasting `pasted` over `value[from:to]`: line breaks become commas, and the paste stays apart from what was
+ * typed around it. Over MAX_ADD_TEXT, whole names are dropped from the end (never half a name) and `cut` says so.
+ */
+export function pasteNames(value: string, from: number, to: number, pasted: string): { text: string; cut: boolean } {
+  let text: string;
+  if (/[\r\n]/.test(pasted)) {
+    const lines = pasted.split(/[\r\n]+/).map((line) => line.replace(/^[\s,;]+|[\s,;]+$/g, ''));
+    text = [value.slice(0, from).replace(/[\s,;]+$/, ''), ...lines, value.slice(to).replace(/^[\s,;]+/, '')].filter(Boolean).join(', ');
+  } else {
+    text = value.slice(0, from) + pasted + value.slice(to);
+  }
+  if (text.length <= MAX_ADD_TEXT) return { text, cut: false };
+  const head = protect(text).slice(0, MAX_ADD_TEXT + 1);
+  const end = Math.max(head.lastIndexOf(','), head.lastIndexOf(';'), 0);
+  return { text: text.slice(0, end).trimEnd(), cut: true };
 }
 
 export interface Match {
