@@ -169,7 +169,7 @@ export const splitParts = (text: string): string[] =>
 export function splitNames(text: string): string[] {
   const seen = new Set<string>();
   return splitParts(text)
-    .map((part) => part.slice(0, MAX_NAME).trim())
+    .map((part) => part.slice(0, MAX_NAME).replace(/[\uD800-\uDBFF]$/, '').trim()) // never half of an emoji
     .filter((name) => {
       const key = sameName(name);
       if (seen.has(key)) return false;
@@ -179,21 +179,26 @@ export function splitNames(text: string): string[] {
 }
 
 /**
- * The add box after pasting `pasted` over `value[from:to]`: line breaks become commas, and the paste stays apart from what was
- * typed around it. Over MAX_ADD_TEXT, whole names are dropped from the end (never half a name) and `cut` says so.
+ * The add box after pasting `pasted` over `value[from:to]`. A one-line paste goes in as usual. A list on several lines, or
+ * anything too long for the box, is kept apart from the typed text with commas; if it is still too long, whole names are
+ * dropped from the end of the paste (never typed text, never half a name) and `cut` says so.
  */
 export function pasteNames(value: string, from: number, to: number, pasted: string): { text: string; cut: boolean } {
-  let text: string;
-  if (/[\r\n]/.test(pasted)) {
-    const lines = pasted.split(/[\r\n]+/).map((line) => line.replace(/^[\s,;]+|[\s,;]+$/g, ''));
-    text = [value.slice(0, from).replace(/[\s,;]+$/, ''), ...lines, value.slice(to).replace(/^[\s,;]+/, '')].filter(Boolean).join(', ');
-  } else {
-    text = value.slice(0, from) + pasted + value.slice(to);
+  const isList = /[\r\n]/.test(pasted.trim());
+  const plain = value.slice(0, from) + pasted.replace(/^[\r\n]+|[\r\n]+$/g, '') + value.slice(to);
+  if (!isList && plain.length <= MAX_ADD_TEXT) return { text: plain, cut: false };
+  const bare = (part: string) => part.replace(/^[\s,;]+|[\s,;]+$/g, '');
+  const before = bare(value.slice(0, from));
+  const after = bare(value.slice(to));
+  let middle = pasted.split(/[\r\n]+/).map(bare).filter(Boolean).join(', ');
+  const room = MAX_ADD_TEXT - [before, after].reduce((used, part) => used + (part ? part.length + 2 : 0), 0);
+  const cut = middle.length > room;
+  if (cut) {
+    const head = protect(middle).slice(0, Math.max(room + 1, 0));
+    middle = middle.slice(0, Math.max(head.lastIndexOf(','), head.lastIndexOf(';'), 0)).trimEnd();
+    if (!middle) return { text: value, cut };
   }
-  if (text.length <= MAX_ADD_TEXT) return { text, cut: false };
-  const head = protect(text).slice(0, MAX_ADD_TEXT + 1);
-  const end = Math.max(head.lastIndexOf(','), head.lastIndexOf(';'), 0);
-  return { text: text.slice(0, end).trimEnd(), cut: true };
+  return { text: [before, middle, after].filter(Boolean).join(', '), cut };
 }
 
 export interface Match {

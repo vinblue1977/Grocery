@@ -20,7 +20,25 @@ describe('splitNames and digits', () => {
   });
 });
 
+describe('long names with emoji', () => {
+  it('does not leave half an emoji when cutting', () => {
+    expect(splitNames(`${'a'.repeat(79)}\u{1F95B}`)).toEqual(['a'.repeat(79)]);
+  });
+});
+
 describe('pasteNames', () => {
+  it('pastes one line with a trailing newline as usual', () => {
+    expect(pasteNames('almond ', 7, 7, 'milk\n')).toEqual({ text: 'almond milk', cut: false });
+  });
+  it('never wipes or glues onto typed text when a long line does not fit', () => {
+    expect(pasteNames('tea', 3, 3, 'x'.repeat(600))).toEqual({ text: 'tea', cut: true });
+    const long = Array.from({ length: 80 }, (_, i) => `thing ${i}`).join(', ');
+    const { text, cut } = pasteNames('tea', 3, 3, long);
+    expect(cut).toBe(true);
+    expect(text).toMatch(/^tea, thing 0, .*, thing \d+$/);
+    expect(text.length).toBeLessThanOrEqual(500);
+    expect(pasteNames('tea', 0, 0, long).text).toMatch(/, tea$/);
+  });
   it('keeps a pasted list apart from the text around it', () => {
     expect(pasteNames('milk', 4, 4, 'bread\nrice\n').text).toBe('milk, bread, rice');
     expect(pasteNames('milk, tea', 6, 6, 'bread,\r\nrice').text).toBe('milk, bread, rice, tea');
