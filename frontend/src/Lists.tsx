@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { aisleFor, byAisle, loadShut, saveShut } from './aisle';
 import type { Api, Item, ItemUpdate } from './api';
 import { Celebration } from './Celebration';
 import { EditSheet, type ItemChanges } from './EditSheet';
@@ -51,6 +52,7 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
   const [toast, setToast] = useState<{ text: string; storeId?: string; undo?: () => void } | null>(null);
   const [undoBar, setUndoBar] = useState<{ text: string; run: () => void } | null>(null);
   const [showResting, setShowResting] = useState(false);
+  const [shut, setShut] = useState(loadShut); // to-buy sections collapsed on this device
   const [gone, setGone] = useState<Set<string>>(new Set()); // ids deleted on screen that Undo can still bring back
   const [fresh, setFresh] = useState<string[]>([]); // ids another person just added, highlighted for a moment
   const [celebrating, setCelebrating] = useState<string | null>(null); // store whose last item was just ticked
@@ -252,6 +254,14 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
     }
   };
 
+  const toggleAisle = (aisle: string, open = shut.has(aisle)) => {
+    const next = new Set(shut);
+    if (open) next.delete(aisle);
+    else next.add(aisle);
+    setShut(next);
+    saveShut(next);
+  };
+
   const addNew = (name: string, store: string) => {
     // A delete of this name still waiting for Undo is sent first, or Undo would bring back a second row.
     if (findExisting(data.items.filter((i) => gone.has(i.id) && !shown.some((s) => s.id === i.id)), store, name)) commitTrash();
@@ -298,6 +308,7 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
       return;
     }
     starting();
+    if (shut.has(aisleFor(clean))) toggleAisle(aisleFor(clean), true); // what was just typed must be on screen
     addNew(clean, storeId);
   };
 
@@ -413,9 +424,33 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
     );
   };
 
+  const lit = (item: Item) => fresh.includes(item.id) || glow.includes(item.id) || match?.item.id === item.id;
+
+  // One store's to-buy rows under section headers. A single section needs none. A collapsed section still opens while
+  // one of its rows is being pointed out.
+  const toBuyRows = (items: Item[]) => {
+    const sections = byAisle(items);
+    if (sections.length < 2) return items.map(toBuyRow);
+    return sections.map(({ aisle, items: mine }) => {
+      const open = !shut.has(aisle) || mine.some(lit);
+      return (
+        <div class={open ? 'aisle' : 'aisle shut'} key={aisle}>
+          <button type="button" class="ah" aria-expanded={open} onClick={() => toggleAisle(aisle, !open)}>
+            <span class="chev" aria-hidden="true">
+              ›
+            </span>
+            <span>{aisle}</span>
+            <span class="n">{mine.length}</span>
+          </button>
+          {open && mine.map(toBuyRow)}
+        </div>
+      );
+    });
+  };
+
   const toBuyRow = (item: Item) => (
     <SwipeRow key={item.id} onDelete={() => deleteItem(item)}>
-      <div class={fresh.includes(item.id) || glow.includes(item.id) || match?.item.id === item.id ? 'it fresh' : 'it'}>
+      <div class={lit(item) ? 'it fresh' : 'it'}>
         <button
           type="button"
           class="ck"
@@ -581,7 +616,7 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
                   <button type="button" class="grp" aria-label={`Open ${store.name}`} onClick={() => choose(store.id)}>
                     {store.name} · {mine.length} <span aria-hidden="true">›</span>
                   </button>
-                  {mine.map(toBuyRow)}
+                  {toBuyRows(mine)}
                 </div>
               ),
             )}
@@ -769,7 +804,7 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
                 <p class="muted">Type above or tap the camera to add</p>
               </div>
             )}
-            {toBuy.map(toBuyRow)}
+            {toBuyRows(toBuy)}
           </section>
 
           {inCart.length > 0 && (

@@ -174,3 +174,8 @@ svg.qr { display: block; width: min(240px, 100%); margin: 12px auto; border-radi
 .prev { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -2px 0 8px; font-size: 13px; color: var(--mut); }
 .prev i { font-style: normal; background: var(--accl); color: var(--acc); border-radius: 14px; padding: 4px 10px; }
 .prev i.skip { background: none; border: 1px dashed var(--line); color: var(--mut); }
+
+.ah { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 4px; margin-bottom: 6px; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--acc); font: inherit; font-size: 13px; font-weight: 700; text-align: left; }
+.ah .chev { display: inline-block; width: 10px; transform: rotate(90deg); }
+.shut .ah .chev { transform: none; }
+.ah .n { margin-left: auto; color: var(--mut); font-weight: 400; }

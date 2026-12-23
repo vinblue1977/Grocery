@@ -32,10 +32,10 @@ Ideas for the Grocery app, roughly in the order to do them. Everything stays on 
 
 - Duplicate nudge: adding a name already in that store asks first (Add anyway, Put back on list, or Add now for a resting item)
 - Several at once: "milk, eggs, bread" (commas, semicolons or pasted lines) adds each one, with a preview and Undo
+- Aisle order: To buy is grouped by store section (Produce, Dairy & Eggs, Meat & Fish, Pantry, Frozen, Household, Other), in one order for every store, with collapsible headers remembered per device
 
 ## Next
 
-- **Aisle or category order** so a list matches how you walk the store (Costco, Patel, etc.). Group items by store department (Produce, Dairy & Eggs, Meat, Pantry, Frozen, Household) using the existing emoji/keyword mappings with collapsible section headers, avoiding scrolling up and down while shopping.
 - **Haptic feedback.** Subtle vibrations on check-off and swipe would feel native, but iOS Safari does not support `navigator.vibrate`, so it would do nothing on either iPhone. Revisit if Safari adds it.
 
 ## Soon
@@ -46,6 +46,7 @@ Ideas for the Grocery app, roughly in the order to do them. Everything stays on 
 
 ## Later
 
+- **Aisle order per store**, so Costco and Patel can each follow their own walk, and moving a mis-sorted item to the right section.
 - **Push notifications** ("Yara added 3 items to Costco") using Web Push, which works for Home Screen apps on iOS 16.4+ and is free via VAPID keys.
 - **Receipt reconciliation scan ("Done Shopping" receipt scan).** Snap the paper receipt at checkout; Bedrock Haiku compares it against "In cart" to verify everything was bought, flags anything missed, and tracks trip history.
 - **"Usually buy together"** suggestions.
