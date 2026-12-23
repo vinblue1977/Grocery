@@ -122,6 +122,19 @@ describe('aisle order', () => {
     expect(names()).not.toContain('Bananas');
   });
 
+  it('opens a tapped-shut section again when the same name is typed later', async () => {
+    collapse();
+    type('bananas');
+    await submit();
+    collapse(); // shut it while the question points at the row
+    await click('OK');
+    expect(produce()).toBe('false');
+    type('bananas');
+    await submit();
+    expect(produce()).toBe('true');
+    expect(root.querySelector('.it.fresh')?.textContent).toContain('Bananas');
+  });
+
   it('reopens the section of an item put back from the cart', async () => {
     act(() => header('Dairy').click());
     act(() => (root.querySelector('[aria-label="Put Eggs back"]') as HTMLButtonElement).click());
