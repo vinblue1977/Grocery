@@ -27,6 +27,11 @@ export function SwipeRow({ onDelete, children, class: className = '' }: Props) {
   const move = (e: PointerEvent) => {
     const s = start.current;
     if (!s) return;
+    // A mouse button released outside the row, before capture, never reached `up`.
+    if (e.pointerType === 'mouse' && e.buttons === 0) {
+      start.current = null;
+      return;
+    }
     const dx = e.clientX - s.x;
     if (!s.swiping) {
       if (Math.abs(dx) < START || Math.abs(dx) < Math.abs(e.clientY - s.y)) return; // not horizontal (yet)
@@ -51,6 +56,14 @@ export function SwipeRow({ onDelete, children, class: className = '' }: Props) {
       setX(0); // the row is hidden by the parent; if it is not, it must not stay off-screen
     } else setX(-s.now > SNAP ? -REVEAL : 0);
   };
+  // The system took the gesture over (a call, a scroll): put the row back, never delete.
+  const cancel = () => {
+    const s = start.current;
+    start.current = null;
+    if (!s?.swiping) return;
+    setDragging(false);
+    setX(s.from);
+  };
   // A tap on an open row closes it instead of opening the editor underneath.
   const tapClose = (e: MouseEvent) => {
     if (x === 0 && !swiped.current) return;
@@ -66,7 +79,7 @@ export function SwipeRow({ onDelete, children, class: className = '' }: Props) {
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
-      onPointerCancel={up}
+      onPointerCancel={cancel}
     >
       <button type="button" class="del" tabIndex={-1} aria-hidden="true" onClick={onDelete}>
         Delete
