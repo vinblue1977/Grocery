@@ -16,22 +16,20 @@ interface Props {
 export function SwipeRow({ onDelete, children, class: className = '' }: Props) {
   const [x, setX] = useState(0);
   const [dragging, setDragging] = useState(false);
-  const start = useRef<{ x: number; y: number; from: number; swiping: boolean; now: number } | null>(null);
+  const start = useRef<{ id: number; x: number; y: number; from: number; swiping: boolean; now: number } | null>(null);
   const swiped = useRef(false); // the click a browser sends right after a swipe must not open the editor
   const box = useRef<HTMLDivElement>(null);
 
   const down = (e: PointerEvent) => {
-    if ((e.target as HTMLElement).closest('.del')) return;
-    start.current = { x: e.clientX, y: e.clientY, from: x, swiping: false, now: x };
+    // A second finger must not take over a swipe in progress.
+    if (start.current?.swiping || (e.target as HTMLElement).closest('.del')) return;
+    start.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from: x, swiping: false, now: x };
   };
   const move = (e: PointerEvent) => {
     const s = start.current;
-    if (!s) return;
-    // A mouse button released outside the row, before capture, never reached `up`.
-    if (e.pointerType === 'mouse' && e.buttons === 0) {
-      start.current = null;
-      return;
-    }
+    if (s?.id !== e.pointerId) return;
+    // The mouse button was released where `up` could not see it.
+    if (e.pointerType === 'mouse' && e.buttons === 0) return cancel(e);
     const dx = e.clientX - s.x;
     if (!s.swiping) {
       if (Math.abs(dx) < START || Math.abs(dx) < Math.abs(e.clientY - s.y)) return; // not horizontal (yet)
@@ -43,10 +41,11 @@ export function SwipeRow({ onDelete, children, class: className = '' }: Props) {
     s.now = Math.max(-width, Math.min(0, s.from + dx));
     setX(s.now);
   };
-  const up = () => {
+  const up = (e: PointerEvent) => {
     const s = start.current;
+    if (s?.id !== e.pointerId) return;
     start.current = null;
-    if (!s?.swiping) return;
+    if (!s.swiping) return;
     setDragging(false);
     swiped.current = true;
     setTimeout(() => (swiped.current = false), 50);
@@ -57,10 +56,11 @@ export function SwipeRow({ onDelete, children, class: className = '' }: Props) {
     } else setX(-s.now > SNAP ? -REVEAL : 0);
   };
   // The system took the gesture over (a call, a scroll): put the row back, never delete.
-  const cancel = () => {
+  const cancel = (e: PointerEvent) => {
     const s = start.current;
+    if (s?.id !== e.pointerId) return;
     start.current = null;
-    if (!s?.swiping) return;
+    if (!s.swiping) return;
     setDragging(false);
     setX(s.from);
   };

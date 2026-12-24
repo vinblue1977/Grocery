@@ -69,15 +69,36 @@ describe('SwipeRow', () => {
     expect(onDelete).not.toHaveBeenCalled();
   });
 
-  it('does not follow a mouse whose button was released outside the row', async () => {
+  it.each([
+    ['before', []],
+    ['after', [150]],
+  ])('does not follow a mouse released out of sight %s the swipe starts', async (_, moves) => {
     const { root, pointer, offset } = mount();
     await pointer('pointerdown', 200);
+    for (const x of moves) await pointer('pointermove', x);
     const hover = new MouseEvent('pointermove', { bubbles: true, clientX: 100 });
     Object.defineProperty(hover, 'pointerType', { value: 'mouse' });
     await act(() => {
       (root.querySelector('.swipe') as HTMLElement).dispatchEvent(hover);
     });
     expect(offset()).toBe('translateX(0px)');
+    expect(root.querySelector('.drag')).toBeNull();
+  });
+
+  it('keeps a swipe going when a second finger touches the row', async () => {
+    const { root, pointer, offset } = mount();
+    await pointer('pointerdown', 200);
+    await pointer('pointermove', 140);
+    for (const type of ['pointerdown', 'pointerup']) {
+      const other = new MouseEvent(type, { bubbles: true, clientX: 20 });
+      Object.defineProperty(other, 'pointerId', { value: 2 });
+      await act(() => {
+        (root.querySelector('.swipe') as HTMLElement).dispatchEvent(other);
+      });
+    }
+    await pointer('pointerup', 140);
+    expect(offset()).toBe('translateX(-84px)');
+    expect(root.querySelector('.drag')).toBeNull();
   });
 
   it('ignores vertical movement and right swipes', async () => {
