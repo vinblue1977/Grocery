@@ -18,6 +18,8 @@ function mount(onDelete = vi.fn(), onTap = vi.fn()) {
   });
   const box = root.querySelector('.swipe') as HTMLElement;
   Object.defineProperty(box, 'offsetWidth', { configurable: true, value: 300 });
+  // The events below are plain MouseEvents with no active pointer, which jsdom's real capture rejects.
+  box.setPointerCapture = vi.fn();
   const pointer = (type: string, x: number, y = 0) =>
     act(() => {
       box.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y }));
