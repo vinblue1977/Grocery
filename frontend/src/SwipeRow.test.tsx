@@ -85,20 +85,47 @@ describe('SwipeRow', () => {
     expect(root.querySelector('.drag')).toBeNull();
   });
 
-  it('keeps a swipe going when a second finger touches the row', async () => {
+  it.each([
+    ['before', []],
+    ['after', [140]],
+  ])('ignores a second finger that lands %s the swipe starts', async (_, moves) => {
     const { root, pointer, offset } = mount();
     await pointer('pointerdown', 200);
-    await pointer('pointermove', 140);
+    for (const x of moves) await pointer('pointermove', x);
     for (const type of ['pointerdown', 'pointerup']) {
       const other = new MouseEvent(type, { bubbles: true, clientX: 20 });
-      Object.defineProperty(other, 'pointerId', { value: 2 });
+      Object.defineProperties(other, { pointerId: { value: 2 }, isPrimary: { value: false } });
       await act(() => {
         (root.querySelector('.swipe') as HTMLElement).dispatchEvent(other);
       });
     }
+    await pointer('pointermove', 140);
     await pointer('pointerup', 140);
     expect(offset()).toBe('translateX(-84px)');
     expect(root.querySelector('.drag')).toBeNull();
+  });
+
+  it('takes a new swipe after a release that never arrived', async () => {
+    const { root, pointer, offset } = mount();
+    await pointer('pointerdown', 200);
+    await pointer('pointermove', 150);
+    await pointer('pointerdown', 200);
+    expect(root.querySelector('.drag')).toBeNull();
+    await pointer('pointermove', 140);
+    await pointer('pointerup', 140);
+    expect(offset()).toBe('translateX(-84px)');
+  });
+
+  it('does not swipe with the right mouse button', async () => {
+    const { root, pointer, onDelete } = mount();
+    const right = new MouseEvent('pointerdown', { bubbles: true, clientX: 280, button: 2 });
+    Object.defineProperty(right, 'pointerType', { value: 'mouse' });
+    await act(() => {
+      (root.querySelector('.swipe') as HTMLElement).dispatchEvent(right);
+    });
+    await pointer('pointermove', 40);
+    await pointer('pointerup', 40);
+    expect(onDelete).not.toHaveBeenCalled();
   });
 
   it('ignores vertical movement and right swipes', async () => {

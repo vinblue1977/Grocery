@@ -21,13 +21,15 @@ export function SwipeRow({ onDelete, children, class: className = '' }: Props) {
   const box = useRef<HTMLDivElement>(null);
 
   const down = (e: PointerEvent) => {
-    // A second finger must not take over a swipe in progress.
-    if (start.current?.swiping || (e.target as HTMLElement).closest('.del')) return;
+    // Ignore a second finger and the other mouse buttons. A new first touch replaces a gesture whose release was lost.
+    if (e.isPrimary === false || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if ((e.target as HTMLElement).closest('.del')) return;
+    setDragging(false);
     start.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from: x, swiping: false, now: x };
   };
   const move = (e: PointerEvent) => {
     const s = start.current;
-    if (s?.id !== e.pointerId) return;
+    if (!s || s.id !== e.pointerId) return;
     // The mouse button was released where `up` could not see it.
     if (e.pointerType === 'mouse' && e.buttons === 0) return cancel(e);
     const dx = e.clientX - s.x;
@@ -43,7 +45,7 @@ export function SwipeRow({ onDelete, children, class: className = '' }: Props) {
   };
   const up = (e: PointerEvent) => {
     const s = start.current;
-    if (s?.id !== e.pointerId) return;
+    if (!s || s.id !== e.pointerId) return;
     start.current = null;
     if (!s.swiping) return;
     setDragging(false);
@@ -58,7 +60,7 @@ export function SwipeRow({ onDelete, children, class: className = '' }: Props) {
   // The system took the gesture over (a call, a scroll): put the row back, never delete.
   const cancel = (e: PointerEvent) => {
     const s = start.current;
-    if (s?.id !== e.pointerId) return;
+    if (!s || s.id !== e.pointerId) return;
     start.current = null;
     if (!s.swiping) return;
     setDragging(false);
