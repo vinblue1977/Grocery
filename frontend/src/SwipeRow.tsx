@@ -21,17 +21,19 @@ export function SwipeRow({ onDelete, children, class: className = '' }: Props) {
   const box = useRef<HTMLDivElement>(null);
 
   const down = (e: PointerEvent) => {
-    // Ignore a second finger and the other mouse buttons. A new first touch replaces a gesture whose release was lost.
-    if (e.isPrimary === false || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    // Ignore a second finger and the other buttons. A new first touch replaces a gesture whose release was lost.
+    if (e.isPrimary === false || e.button > 0) return;
     if ((e.target as HTMLElement).closest('.del')) return;
     setDragging(false);
-    start.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from: x, swiping: false, now: x };
+    const from = start.current?.swiping ? start.current.from : x; // never start from a half-dragged row
+    setX(from);
+    start.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from, swiping: false, now: from };
   };
   const move = (e: PointerEvent) => {
     const s = start.current;
     if (!s || s.id !== e.pointerId) return;
-    // The mouse button was released where `up` could not see it.
-    if (e.pointerType === 'mouse' && e.buttons === 0) return cancel(e);
+    // The mouse or pen button was released where `up` could not see it.
+    if ((e.pointerType === 'mouse' || e.pointerType === 'pen') && e.buttons === 0) return cancel(e);
     const dx = e.clientX - s.x;
     if (!s.swiping) {
       if (Math.abs(dx) < START || Math.abs(dx) < Math.abs(e.clientY - s.y)) return; // not horizontal (yet)

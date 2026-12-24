@@ -111,15 +111,15 @@ describe('SwipeRow', () => {
     await pointer('pointermove', 150);
     await pointer('pointerdown', 200);
     expect(root.querySelector('.drag')).toBeNull();
+    expect(offset()).toBe('translateX(0px)');
     await pointer('pointermove', 140);
     await pointer('pointerup', 140);
     expect(offset()).toBe('translateX(-84px)');
   });
 
-  it('does not swipe with the right mouse button', async () => {
+  it('does not swipe with a right or barrel button', async () => {
     const { root, pointer, onDelete } = mount();
     const right = new MouseEvent('pointerdown', { bubbles: true, clientX: 280, button: 2 });
-    Object.defineProperty(right, 'pointerType', { value: 'mouse' });
     await act(() => {
       (root.querySelector('.swipe') as HTMLElement).dispatchEvent(right);
     });
