@@ -119,6 +119,8 @@ def _route(
     if (method, path) == ("POST", "/stores"):
         store, created = lists.add_store(table, session, body.get("name"), body.get("id"))
         return _response(201 if created else 200, store)
+    if (method, path) == ("PUT", "/stores/order"):
+        return _response(200, {"stores": lists.order_stores(table, session, body.get("ids"))})
     if route == ("PATCH", "stores", 2):
         return _response(200, lists.rename_store(table, session, parts[1], body.get("name")))
     if route == ("DELETE", "stores", 2):

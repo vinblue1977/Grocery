@@ -1,5 +1,8 @@
 import pytest
+from botocore.exceptions import ClientError
 from test_api import call, create, join_as
+
+from api import handler
 
 
 @pytest.fixture
@@ -553,3 +556,45 @@ def test_done_shopping_survives_a_repeating_item_deleted_meanwhile(me, monkeypat
     monkeypatch.setattr(lists, "_all", read_then_lose_milk)
     status, body = call("POST", f"/stores/{costco}/clear", token=me["token"])
     assert (status, body) == (200, {"removed": 1, "resting": 0})
+
+
+def names(me) -> list[str]:
+    return [s["name"] for s in sync(me)["stores"]]
+
+
+def test_stores_can_be_reordered(me):
+    ids = [s["id"] for s in sync(me)["stores"]]
+    status, body = call("PUT", "/stores/order", {"ids": ids[::-1]}, me["token"])
+    assert status == 200
+    assert [s["id"] for s in body["stores"]] == ids[::-1]
+    assert names(me) == ["Butcher", "Patel", "Costco"]
+
+
+def test_a_late_reorder_ignores_deleted_stores_and_keeps_new_ones_last(me):
+    ids = [store_id(me, n) for n in ("Butcher", "Costco", "Patel")]
+    call("DELETE", f"/stores/{ids[1]}", token=me["token"])
+    call("POST", "/stores", {"name": "BJs"}, me["token"])
+    assert call("PUT", "/stores/order", {"ids": [*ids, ids[0]]}, me["token"])[0] == 200
+    assert names(me) == ["Butcher", "Patel", "BJs"]
+
+
+@pytest.mark.parametrize("ids", [None, "abc", [1], ["a"] * 101])
+def test_a_bad_reorder_is_rejected(me, ids):
+    assert call("PUT", "/stores/order", {"ids": ids}, me["token"])[0] == 400
+
+
+def test_a_reorder_that_collides_with_another_write_is_retryable(me, monkeypatch):
+    ids = [s["id"] for s in sync(me)["stores"]]
+    monkeypatch.setattr("api.lists.transact", lambda *_: False)
+    assert call("PUT", "/stores/order", {"ids": ids[::-1]}, me["token"])[0] == 503
+    assert names(me) == ["Costco", "Patel", "Butcher"]
+
+
+def test_a_rename_that_collides_with_a_reorder_is_retryable(me, monkeypatch):
+    costco = store_id(me, "Costco")
+
+    def conflict(*_, **__):
+        raise ClientError({"Error": {"Code": "TransactionConflictException"}}, "UpdateItem")
+
+    monkeypatch.setattr(handler.get_table(), "update_item", conflict)
+    assert call("PATCH", f"/stores/{costco}", {"name": "BJs"}, me["token"])[0] == 503

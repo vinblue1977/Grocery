@@ -52,6 +52,8 @@ function send(api: Api, op: Op): Promise<unknown> {
       return api.renameStore(op.id, op.name);
     case 'deleteStore':
       return api.deleteStore(op.id);
+    case 'orderStores':
+      return api.orderStores(op.ids);
     case 'setFrequent':
       return api.setFrequent(op.storeId, op.name, op.changes);
   }

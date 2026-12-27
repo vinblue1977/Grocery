@@ -81,6 +81,12 @@ export function withRenamedStore(data: Snapshot, id: string, name: string): Snap
   return { ...data, stores: data.stores.map((s) => (s.id === id ? { ...s, name } : s)) };
 }
 
+/** The stores in the order of `ids`; ones not named stay after them, as the server does it. */
+export function withStoreOrder(data: Snapshot, ids: string[]): Snapshot {
+  const rank = (s: Store) => (ids.includes(s.id) ? ids.indexOf(s.id) : ids.length);
+  return { ...data, stores: [...data.stores].sort((a, b) => rank(a) - rank(b)).map((s, order) => ({ ...s, order })) };
+}
+
 /** True when `itemId` is the only thing left to buy in its store, so ticking it empties the store. */
 export function isLastToBuy(items: Item[], storeId: string, itemId: string): boolean {
   const left = items.filter((i) => i.storeId === storeId && !i.checked && !isResting(i)); // resting items are not on the list
@@ -136,6 +142,8 @@ export function applyOp(data: Snapshot, op: Op): Snapshot {
       return withoutChecked(data, op.storeId);
     case 'addStore':
       return data.stores.some((s) => s.id === op.id) ? data : withNewStore(data, op.id, op.name);
+    case 'orderStores':
+      return withStoreOrder(data, op.ids);
     case 'renameStore':
       return withRenamedStore(data, op.id, op.name);
     case 'deleteStore':

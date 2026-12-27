@@ -1033,3 +1033,19 @@ describe('useLists', () => {
     });
   });
 });
+
+describe('reordered stores', () => {
+  it('do not switch the list under someone who never tapped a tab', async () => {
+    const root = mount(<Harness api={api} onSignedOut={vi.fn()} />);
+    await flush();
+    const data = snapshot();
+    vi.mocked(api.sync).mockResolvedValue({ ...data, stores: [...data.stores].reverse() });
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await flush();
+    const tabs = [...root.querySelectorAll('[role="tab"]')];
+    expect(tabs.map((t) => t.textContent).join()).toMatch(/Patel.*Costco/);
+    expect(tabs.find((t) => t.getAttribute('aria-selected') === 'true')?.textContent).toContain('Costco');
+  });
+});
