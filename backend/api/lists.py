@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 MAX_NAME = 80
 MAX_NOTE = 120
 MAX_STORES = 20
+MAX_IDS = 100  # a reorder may name stores the server refused or never saw; those are ignored
 MAX_ITEMS = 500
 FREQ_MIN = 3  # an item added this many times to a store is suggested there
 ID_PATTERN = re.compile(r"[0-9a-f]{12,32}")  # a client-made id (the server makes 12-hex ones), so an offline edit replays safely
@@ -262,11 +263,40 @@ def _update(table: Any, session: Session, sk: str, fields: dict[str, Any], remov
     except ClientError as err:
         if err.response["Error"]["Code"] == "ConditionalCheckFailedException":
             raise NotFound from err
+        if err.response["Error"]["Code"] == "TransactionConflictException":
+            raise Busy from err  # a reorder is writing this row right now
         raise
 
 
 def rename_store(table: Any, session: Session, store_id: str, name: object) -> dict[str, Any]:
     return _store_view(_update(table, session, f"STORE#{store_id}", {"name": clean_text(name, MAX_NAME, required=True)}))
+
+
+def order_stores(table: Any, session: Session, ids: object) -> list[dict[str, Any]]:
+    """Puts the stores in the order of `ids`. An id that is gone is ignored and a store not named (the other phone just added
+    it) stays after the named ones, so a late replay is harmless."""
+    if not isinstance(ids, list) or len(ids) > MAX_IDS or not all(isinstance(i, str) for i in ids):
+        raise Invalid("ids must be a list of store ids")
+    stores = {s["id"]: s for s in list_stores(table, session)}
+    named = [stores.pop(i) for i in dict.fromkeys(ids) if i in stores]
+    ordered = [*named, *stores.values()]
+    # All positions in one transaction, so two phones reordering at once can't leave a mix of both orders.
+    ops = [
+        {
+            "Update": {
+                "TableName": table.name,
+                "Key": {"PK": household_key(session), "SK": f"STORE#{store['id']}"},
+                "UpdateExpression": "SET #order = :order",
+                "ConditionExpression": "attribute_exists(PK)",
+                "ExpressionAttributeNames": {"#order": "order"},
+                "ExpressionAttributeValues": {":order": order},
+            }
+        }
+        for order, store in enumerate(ordered)
+    ]
+    if ops and not transact(table, ops):
+        raise Busy  # another write got in the way (or a store was just deleted): the retry reads the stores again
+    return [{**store, "order": order} for order, store in enumerate(ordered)]
 
 
 def delete_store(table: Any, session: Session, store_id: str) -> None:

@@ -113,6 +113,12 @@ export function Lists({ api, lists, session, onOpenSettings }: Props) {
     }
   }, [stores, pending, wanted]);
 
+  // With no tab remembered, stay on the store shown first, so the other phone reordering stores can't switch the list mid-typing.
+  const first = stores?.[0]?.id;
+  useEffect(() => {
+    if (!wanted && first) setWanted(first);
+  }, [first, wanted]);
+
   useEffect(() => {
     if (addingStore) storeInput.current?.focus(); // once, when the box opens; not on every refresh
   }, [addingStore]);

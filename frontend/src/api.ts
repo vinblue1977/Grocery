@@ -92,6 +92,7 @@ export interface Api {
   addStore(name: string, id?: string): Promise<Store>;
   renameStore(id: string, name: string): Promise<Store>;
   deleteStore(id: string): Promise<void>;
+  orderStores(ids: string[]): Promise<unknown>;
   clearChecked(storeId: string): Promise<void>;
   setFrequent(storeId: string, name: string, changes: { pinned?: boolean; hidden?: boolean }): Promise<unknown>;
   addItem(storeId: string, name: string, note?: string, id?: string): Promise<Item>;
@@ -162,6 +163,7 @@ export function createApi(baseUrl: string, getToken: () => string | null, fetchI
     renameDevice: (deviceId, name) => request('PATCH', `/devices/${encodeURIComponent(deviceId)}`, { name }),
     renameStore: (id, name) => request('PATCH', `/stores/${encodeURIComponent(id)}`, { name }),
     deleteStore: (id) => request('DELETE', `/stores/${encodeURIComponent(id)}`),
+    orderStores: (ids) => request('PUT', '/stores/order', { ids }),
     setFrequent: (storeId, name, changes) => request('PUT', '/frequent', { storeId, name, ...changes }),
     clearChecked: async (storeId) => {
       await request('POST', `/stores/${encodeURIComponent(storeId)}/clear`);

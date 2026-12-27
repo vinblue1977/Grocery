@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { ApiError, type Api, type Device } from './api';
 import { buildInviteLink } from './invite';
-import { withoutStore, withRenamedStore } from './listState';
+import { withoutStore, withRenamedStore, withStoreOrder } from './listState';
 import { AVATAR_COLORS, avatarColor, initial } from './people';
 import { QrCode } from './QrCode';
 import type { Session } from './session';
@@ -60,6 +60,14 @@ export function Settings({ api, lists, session, onSignedOut, onRenamed, onPerson
     savePref(next);
     applyTheme(next);
     setPref(next);
+  };
+
+  const moveStore = (at: number, by: -1 | 1) => {
+    const ids = lists.data?.stores.map((s) => s.id) ?? [];
+    const [id] = ids.splice(at, 1);
+    if (id === undefined) return;
+    ids.splice(at + by, 0, id);
+    void lists.mutate((d) => withStoreOrder(d, ids), { kind: 'orderStores', ids });
   };
 
   const invite = async () => {
@@ -267,8 +275,8 @@ export function Settings({ api, lists, session, onSignedOut, onRenamed, onPerson
         <summary>
           <strong>Stores</strong>
         </summary>
-        {lists.data?.stores.map((store) => (
-          <div class="row" key={store.id}>
+        {lists.data?.stores.map((store, at, all) => (
+          <div class="row store" key={store.id}>
             {renaming?.id === store.id ? (
               <form
                 class="add"
@@ -285,10 +293,16 @@ export function Settings({ api, lists, session, onSignedOut, onRenamed, onPerson
             ) : (
               <>
                 <span>{store.name}</span>
-                <span>
+                <span class="acts">
+                  <button type="button" aria-label={`Move ${store.name} up`} disabled={at === 0} onClick={() => moveStore(at, -1)}>
+                    ↑
+                  </button>
+                  <button type="button" aria-label={`Move ${store.name} down`} disabled={at === all.length - 1} onClick={() => moveStore(at, 1)}>
+                    ↓
+                  </button>
                   <button type="button" onClick={() => setRenaming({ id: store.id, name: store.name })}>
                     Rename
-                  </button>{' '}
+                  </button>
                   <button
                     type="button"
                     class="danger"

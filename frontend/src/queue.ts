@@ -12,6 +12,7 @@ export type Op =
   | { kind: 'addStore'; id: string; name: string }
   | { kind: 'renameStore'; id: string; name: string }
   | { kind: 'deleteStore'; id: string }
+  | { kind: 'orderStores'; ids: string[] }
   | { kind: 'setFrequent'; storeId: string; name: string; changes: { pinned?: boolean; hidden?: boolean } };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -38,6 +39,8 @@ export function isOp(value: unknown): value is Op {
     case 'deleteItem':
     case 'deleteStore':
       return typeof value.id === 'string';
+    case 'orderStores':
+      return Array.isArray(value.ids) && value.ids.every((id) => typeof id === 'string');
     case 'clearChecked':
       return typeof value.storeId === 'string';
     case 'addStore':

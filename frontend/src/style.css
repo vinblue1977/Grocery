@@ -30,6 +30,12 @@ details.card > summary { cursor: pointer; }
 .card button.primary { background: var(--acc); border-color: var(--acc); color: var(--bg); font-weight: 600; width: 100%; }
 .card button.wide { width: 100%; }
 .card button.danger { color: #c0392b; }
+.card .row.store .acts button:disabled { opacity: 0.35; }
+/* A long store name pushes the buttons onto their own line instead of squeezing them. */
+.row.store { flex-wrap: wrap; gap: 8px; }
+.row.store > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.row.store .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
+.card .row.store .acts button { padding-left: 9px; padding-right: 9px; }
 .row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .row:last-child { border-bottom: 0; }
 svg.qr { display: block; width: min(240px, 100%); margin: 12px auto; border-radius: 8px; }

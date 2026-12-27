@@ -191,3 +191,16 @@ describe('the last item to buy', () => {
     expect(isLastToBuy(items, 'c', 'a')).toBe(true);
   });
 });
+
+describe('reordering stores', () => {
+  const data = {
+    stores: ['a', 'b', 'c'].map((id, order) => ({ id, name: id, order })),
+    items: [],
+    frequent: [],
+  };
+
+  it('follows the given ids, leaving unnamed stores last and ignoring gone ones', () => {
+    const next = applyOp(data, { kind: 'orderStores', ids: ['c', 'gone', 'a'] });
+    expect(next.stores.map((s) => [s.id, s.order])).toEqual([['c', 0], ['a', 1], ['b', 2]]);
+  });
+});

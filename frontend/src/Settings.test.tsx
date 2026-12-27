@@ -90,3 +90,20 @@ describe('invite card', () => {
     expect(root.querySelector('.link')?.textContent).toContain('#join=Xk3F9xQ2mZ7vB1nTa8LcW5yRd0HeJ4uG');
   });
 });
+
+describe('stores card', () => {
+  it('moves a store with the arrows, which stop at the ends', async () => {
+    const mutate = vi.fn().mockResolvedValue(undefined);
+    const stores = ['Costco', 'Patel'].map((name, order) => ({ id: name, name, order }));
+    const root = document.createElement('div');
+    await act(async () => {
+      render(<Settings api={{} as Api} lists={{ data: { stores, items: [], frequent: [] }, mutate } as unknown as ListsState} session={session} onSignedOut={vi.fn()} onRenamed={vi.fn()} onPersonChanged={vi.fn()} onBack={vi.fn()} />, root);
+    });
+    const button = (label: string) => root.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement;
+    expect(button('Move Costco up').disabled).toBe(true);
+    expect(button('Move Patel down').disabled).toBe(true);
+    await act(async () => button('Move Patel up').click());
+    expect(mutate).toHaveBeenCalledWith(expect.any(Function), { kind: 'orderStores', ids: ['Patel', 'Costco'] });
+    render(null, root);
+  });
+});
