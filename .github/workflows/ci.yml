@@ -291,7 +291,7 @@ jobs:
           uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt
           make audit  # an advisory published since the PR stops the deploy (the PR already ran the tests)
           npm ci --ignore-scripts --no-audit --no-fund  # the pinned CDK CLI (package-lock.json)
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e  # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739  # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
@@ -340,7 +340,7 @@ jobs:
           npm --prefix frontend run build
         env:
           VITE_API_URL: ${{ needs.deploy.outputs.api_url }}
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf  # v5.0.1
         with:
           path: frontend/dist
       - id: deployment
